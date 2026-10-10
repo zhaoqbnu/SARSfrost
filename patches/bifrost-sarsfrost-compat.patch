@@ -1,0 +1,152 @@
+--- a/src/DataStorage.tcc
++++ b/src/DataStorage.tcc
+@@ -523,7 +523,30 @@
+             UnitigColors::const_iterator it(cs->begin(um));
+             const UnitigColors::const_iterator it_end(cs->end());
+ 
+-            for (; it != it_end; it.nextColor()) v_out.push_back(color_names[it.getColorID()]);
++            for (; it != it_end; it.nextColor()){
++
++                const size_t color_id = it.getColorID();
++
++                // A color ID outside [0, color_names.size()) means this unitig's
++                // color set references more colors than the file's header declared
++                // (nb_colors) -- the file is internally inconsistent/corrupt. Skip
++                // it with a rate-limited warning instead of indexing out of bounds.
++                if (color_id < color_names.size()) v_out.push_back(color_names[color_id]);
++                else {
++
++                    static size_t nb_warned = 0;
++
++                    if (nb_warned < 10){
++
++                        cerr << "DataStorage::getSubUnitigColorNames(): Color ID " << color_id
++                             << " is out of range (only " << color_names.size()
++                             << " color names in file) -- color file is likely corrupt or was written "
++                                "by an incompatible Bifrost version. Skipping this color." << endl;
++
++                        if (++nb_warned == 10) cerr << "DataStorage::getSubUnitigColorNames(): Further warnings suppressed." << endl;
++                    }
++                }
++            }
+         }
+     }
+ 
+@@ -825,7 +848,13 @@
+ 
+     colorsfile_in.open(filename_colors.c_str(), ios_base::in | ios_base::binary);
+     colors_in.rdbuf(colorsfile_in.rdbuf());
++
++    colorsfile_in.seekg(0, std::ios_base::end);
+ 
++    const std::streamoff file_sz = colorsfile_in.tellg();
++
++    colorsfile_in.seekg(0, std::ios_base::beg);
++
+     clear();
+ 
+     //Read the file format version number
+@@ -843,6 +872,20 @@
+     //Read number of (kmer, color set) overflowing
+     if (colors_in.good()) colors_in.read(reinterpret_cast<char*>(&overflow_sz), sizeof(size_t));
+ 
++    // Sanity check the header: catches a color file written by an incompatible
++    // Bifrost version/format before it can drive an oversized allocation or a
++    // divide-by-zero below (each field is at worst 1 byte on disk, so none of
++    // these counts can legitimately exceed the file size).
++    if ((file_sz < 0) || (format_version < 1) || (format_version > BFG_COLOREDCDBG_FORMAT_VERSION) ||
++        (static_cast<std::streamoff>(nb_colors) > file_sz) || (static_cast<std::streamoff>(nb_cs) > file_sz) ||
++        (static_cast<std::streamoff>(sz_cs) > file_sz) || (static_cast<std::streamoff>(sz_shared_cs) > file_sz) ||
++        (static_cast<std::streamoff>(overflow_sz) > file_sz)){
++
++        std::cerr << "DataStorage::read(): Color file has an unrecognized or corrupt header (format_version="
++                   << format_version << "). It was likely written by an incompatible Bifrost version." << std::endl;
++        return false;
++    }
++
+     if (nb_seeds >= 256){
+ 
+         cerr << "DataStorage::read(): Does not support more than 255 hash seeds" << endl;
+@@ -886,6 +929,13 @@
+ 
+         //Read the hash function seeds of the graph
+         if (colors_in.good()) colors_in.read(reinterpret_cast<char*>(&block_sz), sizeof(size_t));
++
++        if (block_sz == 0){
++
++            std::cerr << "DataStorage::read(): Color file has an invalid block size of 0. "
++                          "It was likely written by an incompatible Bifrost version." << std::endl;
++            return false;
++        }
+ 
+         const size_t nb_pos_shared_cs = (sz_shared_cs / block_sz) + static_cast<size_t>((sz_shared_cs % block_sz) != 0);
+         const size_t nb_pos_cs = (sz_cs / block_sz) + static_cast<size_t>((sz_cs % block_sz) != 0);
+@@ -1081,6 +1131,12 @@
+     colorsfile_in.open(filename_colors.c_str(), ios_base::in | ios_base::binary);
+     colors_in.rdbuf(colorsfile_in.rdbuf());
+ 
++    colorsfile_in.seekg(0, std::ios_base::end);
++
++    const std::streamoff file_sz = colorsfile_in.tellg();
++
++    colorsfile_in.seekg(0, std::ios_base::beg);
++
+     clear();
+ 
+     //Read the file format version number
+@@ -1097,7 +1153,21 @@
+     if (colors_in.good()) colors_in.read(reinterpret_cast<char*>(&sz_shared_cs), sizeof(size_t));
+     //Read number of (kmer, color set) overflowing
+     if (colors_in.good()) colors_in.read(reinterpret_cast<char*>(&overflow_sz), sizeof(size_t));
++
++    // Sanity check the header: catches a color file written by an incompatible
++    // Bifrost version/format before it can drive an oversized allocation or a
++    // divide-by-zero below (each field is at worst 1 byte on disk, so none of
++    // these counts can legitimately exceed the file size).
++    if ((file_sz < 0) || (format_version < 1) || (format_version > BFG_COLOREDCDBG_FORMAT_VERSION) ||
++        (static_cast<std::streamoff>(nb_colors) > file_sz) || (static_cast<std::streamoff>(nb_cs) > file_sz) ||
++        (static_cast<std::streamoff>(sz_cs) > file_sz) || (static_cast<std::streamoff>(sz_shared_cs) > file_sz) ||
++        (static_cast<std::streamoff>(overflow_sz) > file_sz)){
+ 
++        std::cerr << "DataStorage::read(): Color file has an unrecognized or corrupt header (format_version="
++                   << format_version << "). It was likely written by an incompatible Bifrost version." << std::endl;
++        return false;
++    }
++
+     if (nb_seeds >= 256){
+ 
+         cerr << "DataStorage::read(): Does not support more than 255 hash seeds" << endl;
+@@ -1141,6 +1211,13 @@
+         //Read the hash function seeds of the graph
+         if (colors_in.good()) colors_in.read(reinterpret_cast<char*>(&block_sz), sizeof(size_t));
+ 
++        if (block_sz == 0){
++
++            std::cerr << "DataStorage::read(): Color file has an invalid block size of 0. "
++                          "It was likely written by an incompatible Bifrost version." << std::endl;
++            return false;
++        }
++
+         const size_t nb_pos_shared_cs = (sz_shared_cs / block_sz) + static_cast<size_t>((sz_shared_cs % block_sz) != 0);
+         const size_t nb_pos_cs = (sz_cs / block_sz) + static_cast<size_t>((sz_cs % block_sz) != 0);
+         const size_t pos_f_cs_sz = nb_pos_shared_cs + nb_pos_cs;
+--- a/src/UnitigMap.hpp
++++ b/src/UnitigMap.hpp
+@@ -15,7 +15,7 @@
+ template<typename U, typename G, bool is_const> class BackwardCDBG;
+ template<typename U, typename G, bool is_const> class ForwardCDBG;
+ template<typename U, typename G, bool is_const> class neighborIterator;
+-
++template<typename U, typename G, bool b >  struct UnitigMapHash;
+ /** @class UnitigMapBase
+ * @brief Structure containing the basic information of a unitig mapping. This structure is independent
+ * from the graph. It is the base class for the class UnitigMap.
+@@ -99,7 +99,7 @@
+     template<typename U, typename G, bool C> friend class ForwardCDBG;
+     template<typename U, typename G, bool C> friend class unitigIterator;
+     template<typename U, typename G, bool C> friend class UnitigMap;
+-
++    template<typename U, typename G, bool b >  friend struct UnitigMapHash;
+     typedef typename std::conditional<is_const, const CompactedDBG<U, G>*, CompactedDBG<U, G>*>::type CompactedDBG_ptr_t;
+     typedef typename std::conditional<is_const, const U*, U*>::type Unitig_data_ptr_t;
+ 

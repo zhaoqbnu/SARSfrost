@@ -1,0 +1,51 @@
+BSD 2-Clause License
+
+Copyright (c) [2018], [Pall Melsted, Guillaume Holley]
+Copyright (c) 2026, Qiang Zhao                      (SARSfrost modifications)
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------
+
+NOTICE
+
+SARSfrost is a derivative work. It extends Bifrost (Holley & Melsted, Genome
+Biology 2020; https://github.com/pmelsted/bifrost) with superbubble
+decomposition over a coloured compacted de Bruijn graph, which is the
+enumeration half of the method described in the accompanying paper.
+
+BSD-2 is a permissive licence: it does not require a derivative to carry the
+same licence, only that redistributions of source retain the original copyright
+notice and disclaimer. SARSfrost keeps BSD-2 by choice, because matching the
+parent project is the least surprising option and imposes nothing extra on
+users. (BlastFrost, another Bifrost derivative, chose GPL-3.0 instead — also
+permitted.) The original notice above is retained as BSD-2 requires; the 2026
+line covers the modifications and additions made here.
+
+Bifrost itself is NOT redistributed in this repository. It is a build-time
+dependency; see README.md.
+
+TODO(author): the source files in src/ currently carry no per-file copyright
+headers. BSD-2 is satisfied by this LICENSE accompanying the source, but best
+practice is to add a header to each file stating whether it is derived from
+Bifrost or newly written. Only you can make that determination file by file.

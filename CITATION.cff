@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "If you use SARSfrost, please cite the paper, this release, and Bifrost."
+title: "SARSfrost: superbubble decomposition over a colored compacted de Bruijn graph"
+abstract: >-
+  SARSfrost extends Bifrost with superbubble decomposition, enumerating within-lineage
+  sequence variation without alignment. For each superbubble it reports the alternative
+  paths and which input samples carry them.
+type: software
+version: "1.0.0"
+date-released: "2026-09-27"   # keep in step with the git tag
+license: BSD-2-Clause
+repository-code: "https://github.com/zhaoqbnu/SARSfrost"
+# doi: the Zenodo DOI. Deliberately absent until the release is archived — GitHub renders
+# this file in the "Cite this repository" panel, so a placeholder would be shown publicly.
+# Add it (and to README.md's badge and citation example) once Zenodo has minted it.
+authors:
+  - given-names: Qiang
+    family-names: Zhao
+    orcid: "https://orcid.org/0009-0002-3923-4958"
+    affiliation: "Beijing Normal University"
+keywords:
+  - de Bruijn graph
+  - superbubble
+  - pangenome
+  - SARS-CoV-2
+  - alignment-free
+references:
+  - type: software
+    title: Bifrost
+    authors:
+      - family-names: Holley
+        given-names: Guillaume
+      - family-names: Melsted
+        given-names: Páll
+    repository-code: "https://github.com/pmelsted/bifrost"
+    doi: "10.1186/s13059-020-02135-8"

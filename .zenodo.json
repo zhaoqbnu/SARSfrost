@@ -1,0 +1,18 @@
+{
+  "_comment": "Zenodo reads this automatically when a GitHub release is archived. Add the derived-data DOI and, after publication, the paper/bioRxiv DOIs via Zenodo's web metadata editor — never leave placeholder strings here, because the record is minted from this file and the DOI cannot be withdrawn.",
+  "title": "SARSfrost: superbubble decomposition over a colored compacted de Bruijn graph",
+  "description": "SARSfrost extends Bifrost with superbubble decomposition, enumerating within-lineage sequence variation without alignment. For each superbubble it reports the alternative paths and which input samples carry them, turning a colored compacted de Bruijn graph into a table of candidate within-lineage variants. It is the enumeration half of the method in the accompanying paper; the analysis code that drives it is archived separately (zhaoq993/lineage-fitness). Bifrost is a build-time dependency and is not redistributed here.",
+  "upload_type": "software",
+  "license": "bsd-2-clause",
+  "creators": [
+    { "name": "Zhao, Qiang", "affiliation": "Beijing Normal University", "orcid": "0009-0002-3923-4958" }
+  ],
+  "keywords": [
+    "de Bruijn graph", "superbubble", "pangenome",
+    "SARS-CoV-2", "alignment-free", "within-lineage variation"
+  ],
+  "related_identifiers": [
+    { "identifier": "https://github.com/zhaoqbnu/lineage-fitness", "relation": "isSupplementedBy", "scheme": "url" },
+    { "identifier": "10.1186/s13059-020-02135-8", "relation": "isDerivedFrom", "scheme": "doi" }
+  ]
+}

@@ -1,0 +1,6 @@
+# Pinned to the upstream tag v1.0.6.1 (commit 0b3bfd0d59ed467c3b18f9a1ebca81fa16ee5c56). The pin is
+# recorded by the submodule commit in this repository; after `git submodule update --init` run
+# `git -C bifrost describe --tags` and expect v1.0.6.1.
+[submodule "bifrost"]
+	path = bifrost
+	url = https://github.com/pmelsted/bifrost.git
