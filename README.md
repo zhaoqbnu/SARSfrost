@@ -1,8 +1,5 @@
 # SARSfrost
 
-<!-- DOI badge: add after minting a Zenodo release, e.g. -->
-<!-- [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX) -->
-
 Superbubble decomposition over a colored compacted de Bruijn graph, for enumerating
 within-lineage sequence variation without alignment.
 
@@ -172,11 +169,12 @@ here. Bifrost is not redistributed by this repository.
 
 ## Citation
 
-Please cite the paper, this archived release, and Bifrost:
+Please cite the paper, this repository with the commit hash of the version you used
+(`git rev-parse HEAD`; the paper states the commit it was run from), and Bifrost:
 
 > [PAPER CITATION]
 
-> Zhao Q. SARSfrost. Zenodo. doi:[SARSFROST_DOI]
+> Zhao Q. SARSfrost. https://github.com/zhaoqbnu/SARSfrost, commit `<hash>`.
 
 > Holley G, Melsted P. Bifrost: highly parallel construction and indexing of colored and
 > compacted de Bruijn graphs. *Genome Biology* 2020;21:249. doi:10.1186/s13059-020-02135-8
