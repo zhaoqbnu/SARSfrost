@@ -134,17 +134,10 @@ smoke test that exercises this stage end to end:
 
 ## Verified build
 
-The binary used for the paper's results (md5 `5268e05572e4746809bf03d0929a2ddc`, built on the
-analysis machine 2026-09-16 with GCC 4.8.5) was reproduced from this repository on 2026-10-10:
-a clean checkout with the submodule at `v1.0.6.1`, `cmake .. && make`, gave a binary with the
-same md5, and on a 200 KB test graph the original and the rebuilt binary wrote identical output
-tables (eight files). Other compilers will give a different binary; compare the output tables.
-The `Bifrost` executable built by the same recipe is not byte-identical to the one used for the
-paper's graphs, and `Bifrost build` does not write unitigs in a fixed order or orientation, so
-graph files differ byte for byte between any two runs; on the test graph all three (the paper's,
-a rerun with the original executable, and a rerun with the rebuilt one) contain the same 1,803
-unitig sequences up to reverse complement.
-The parameter tables in this README were taken from the binary's own output, not from the source.
+The SARSfrost binary used for the paper's results has md5 `5268e05572e4746809bf03d0929a2ddc`.
+Rebuilding from this repository (Bifrost submodule at `v1.0.6.1`, then `cmake .. && make`) with the
+same compiler (GCC 4.8.5) reproduced that binary and gave identical output tables on a test graph.
+Other compilers give a different binary; compare the output tables rather than the md5.
 
 ## Provenance of this snapshot
 
