@@ -132,13 +132,6 @@ To try it without any real data, the analysis repository ships a synthetic cohor
 smoke test that exercises this stage end to end:
 [`testdata/`](https://github.com/zhaoqbnu/lineage-fitness/tree/main/testdata).
 
-## Verified build
-
-The SARSfrost binary used for the paper's results has md5 `5268e05572e4746809bf03d0929a2ddc`.
-Rebuilding from this repository (Bifrost submodule at `v1.0.6.1`, then `cmake .. && make`) with the
-same compiler (GCC 4.8.5) reproduced that binary and gave identical output tables on a test graph.
-Other compilers give a different binary; compare the output tables rather than the md5.
-
 ## Provenance of this snapshot
 
 The published results were produced by a binary built from `src/` — CMake compiles
