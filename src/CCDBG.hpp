@@ -54,6 +54,16 @@ public:
         int pref=-1;//记录父ref节点的序号
     };
 
+	struct BubbleDecomposeTask {
+        size_t bubble_id;
+        int sourceid;
+        int sinkid;
+        int k;
+        unordered_map<int, vector<int>> bubble_graph;
+        unordered_map<int, U_msg> inner_unitigs;
+        vector<int> ref_unitig_path;
+    };
+
     CCDBG(ColoredCDBG<MyBool> &ccdbg);  
 
 	void setUnitigId(const string &outpre,const string &referencegenome);
@@ -64,9 +74,9 @@ public:
 	
 	void printInfo(const bool &verbose,const string& outpre);
 
-	void findSuperBubble(const bool &decompose,const bool &bubble_by_len,const bool &bubble_seqs_detail,const bool &matrix,const string& outpre,const string &referencegenome, size_t max_paths = 0);
+	void findSuperBubble(const bool &decompose,const bool &bubble_by_len,const bool &bubble_seqs_detail,const bool &matrix,const string& outpre,const string &referencegenome, size_t max_paths = 0, size_t nb_threads = 1);
 
-	pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> extractSuperBubble(const bool &decompose,const map<string,int> &ColorIds,const vector<string> &id_to_seqid,ofstream &color_similarity_matrix,ofstream &feature_file,size_t &global_col_offset,size_t &nnz_count,const UnitigColorMap<MyBool> &s,double &alpha,ofstream &outfile,ofstream &outfile_bubble,const string &outpre,const bool &bubble_seqs_detail,const bool &bubble_by_len,const bool &matrix,const string &referencegenome,bubblenodes &noderecords,string &reference_str,ofstream &variations_file,ofstream &variations_seq_file,ofstream &variations_sqmple_file,size_t &bubble_id,ofstream &bubbles_file, ofstream &unitig_sample_mapping_file, size_t max_paths = 0);
+	pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> extractSuperBubble(const bool &decompose,const map<string,int> &ColorIds,const vector<string> &id_to_seqid,ofstream &color_similarity_matrix,ofstream &feature_file,size_t &global_col_offset,size_t &nnz_count,const UnitigColorMap<MyBool> &s,double &alpha,ofstream &outfile,ofstream &outfile_bubble,const string &outpre,const bool &bubble_seqs_detail,const bool &bubble_by_len,const bool &matrix,const string &referencegenome,bubblenodes &noderecords,string &reference_str,ofstream &variations_file,ofstream &variations_seq_file,ofstream &variations_sqmple_file,size_t &bubble_id,ofstream &bubbles_file, ofstream &unitig_sample_mapping_file, size_t max_paths = 0, vector<BubbleDecomposeTask> *decompose_batch = nullptr);
 
 	pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> ComplexSuperBubble(const UnitigColorMap<MyBool> &s,const string &referencegenome,bubblenodes &noderecords);
 

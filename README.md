@@ -84,8 +84,8 @@ SARSfrost -g <graph.gfa> -f <graph.bfg_colors> -r <reference.fasta> -b --decompo
 |---|---|
 | `-f`, `--colorfile` | the matching `.bfg_colors` color file |
 | `-o`, `--outprefix` | prefix for result files (default `output`) |
-| `-r`, `--referencegenome` | reference genome, used as a coordinate scaffold |
-| `-t`, `--threads` | number of threads (default 1) |
+| `-r`, `--referencegenome` | reference genome FASTA, used as a coordinate scaffold (matched to graph colors by exact path, then basename, then sample ID; if omitted or for `NonRef` bubbles, `--decompose` falls back to a major-allele backbone with `local:` coordinates) |
+| `-t`, `--threads` | number of worker threads for parallel `--decompose` (default `1`; batched in deterministic `bubble_id` order so `-t 1` and `-t N` produce byte-identical outputs) |
 | `-u`, `--uid` | unitig detail |
 | `--max-paths` | optional cap on per-node DFS path enumeration in `--decompose` (`0` = unlimited, default `0`; online color-consistency pruning already eliminates chimeric 0-sample paths, and `--max-paths` acts as an additional safety guard on extremely tangled pangenomes) |
 
@@ -113,7 +113,10 @@ Per input batch: `*_super_bubble.txt`, `*_bubble_graph.tsv`, `*_unitig_sample_ma
 `*_path2empty_records.txt` is only created if a zero-sample chimeric path occurs (normally
 absent under online color-consistency DFS pruning). `--decompose` performs pairwise bubble
 arm alignment in-process using prefix/suffix trimming and Gotoh affine-gap DP (falling back
-to external `muscle` only for rare >2,000 × 2,000 bp cores).
+to `muscle` only for rare >2,000 × 2,000 bp cores). When `-r` is omitted or a bubble's
+endpoints are not on the reference (`NonRef`), `--decompose` automatically selects the
+highest-support major-allele path as the local backbone and emits variants prefixed with
+`local:` (e.g., `local:A42G`) so they remain distinct from reference-anchored coordinates.
 
 ## Example
 

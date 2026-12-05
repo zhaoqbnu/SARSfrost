@@ -478,7 +478,7 @@ void processGraph(const Options& opt, CCDBG& g) {
 
     if (opt.bubble) {
         std::cout << "Finding bubbles" << std::endl;
-        g.findSuperBubble(opt.decompose, opt.bubble_by_len, opt.bubble_seqs_detail, opt.matrix, opt.outprefix, opt.referencegenome, opt.max_paths);
+        g.findSuperBubble(opt.decompose, opt.bubble_by_len, opt.bubble_seqs_detail, opt.matrix, opt.outprefix, opt.referencegenome, opt.max_paths, opt.nb_threads);
     }
 
     if (opt.uid > 0) {
@@ -533,7 +533,9 @@ int main(int argc, char *argv[]) {
     try {
         if (!opt.colorfile.empty()) {
             ColoredCDBG<MyBool> ccdbg;
-            if (ccdbg.read(opt.graphfile, opt.colorfile, opt.nb_threads, opt.verbose)) {
+            // Read graph with 1 thread to guarantee deterministic unitig ordering across -t values;
+            // opt.nb_threads is used to parallelize --decompose in findSuperBubble.
+            if (ccdbg.read(opt.graphfile, opt.colorfile, 1, opt.verbose)) {
                 std::cout << "Graph loading successful" << std::endl;
                 CCDBG g(ccdbg);
                 processGraph(opt, g);
