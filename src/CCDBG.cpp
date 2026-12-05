@@ -551,14 +551,24 @@ int refpathindex(const std::vector<int>& ref_unitig_path, int refnode, int start
 
 vector<vector<int>> validPaths;
 
-void dfsrbvdp(const Graph& graph, int node,unordered_map<int, CCDBG::U_msg>& inner_unitigs,vector<int> &path,unordered_map<int, bool>& visited_nodes) //Reference-based Vertex-disjoint Paths
+void dfsrbvdp(const Graph& graph, int node,unordered_map<int, CCDBG::U_msg>& inner_unitigs,vector<int> &path,unordered_map<int, bool>& visited_nodes, size_t max_paths, size_t &dfs_steps, size_t max_steps, bool &truncated) //Reference-based Vertex-disjoint Paths
 {
+    if (truncated) return;
+    if (max_paths > 0) {
+        if (++dfs_steps > max_steps || validPaths.size() >= max_paths) {
+            truncated = true;
+            return;
+        }
+    }
     path.push_back(node);
     visited_nodes[node] = true;
 
     // 如果路径长度 >= 3 且当前节点 is_ref == true，记录路径并终止递归
     if (path.size() >= 3 && inner_unitigs[node].is_ref) {
         validPaths.push_back(path);
+        if (max_paths > 0 && validPaths.size() >= max_paths) {
+            truncated = true;
+        }
         visited_nodes[node] = false;  // 允许其他路径访问该节点
         path.pop_back();
         return;
@@ -566,6 +576,7 @@ void dfsrbvdp(const Graph& graph, int node,unordered_map<int, CCDBG::U_msg>& inn
 
     // 遍历邻接节点
     for (int neighbor : graph.at(node)) {
+        if (truncated) break;
         if (visited_nodes[neighbor]) continue; // 避免重复访问
 
         // 如果路径长度 == 2 且下一个节点 is_ref == true，直接停止该分支
@@ -573,7 +584,7 @@ void dfsrbvdp(const Graph& graph, int node,unordered_map<int, CCDBG::U_msg>& inn
 
         // 继续深度搜索
         if (!inner_unitigs[neighbor].is_ref || (path.size() >= 2 && inner_unitigs[neighbor].is_ref)) {
-            dfsrbvdp(graph, neighbor, inner_unitigs, path, visited_nodes);
+            dfsrbvdp(graph, neighbor, inner_unitigs, path, visited_nodes, max_paths, dfs_steps, max_steps, truncated);
         }
     }
 
@@ -582,12 +593,16 @@ void dfsrbvdp(const Graph& graph, int node,unordered_map<int, CCDBG::U_msg>& inn
     path.pop_back();
 }
 
-// 查找所有从 s 出发且终点 is_ref 为 true 的路径
-vector<vector<int>> findrbvdPaths(int s, const Graph &graph,unordered_map<int, CCDBG::U_msg>& inner_unitigs) {
+// 查找所有从 s 出发且终点 is_ref 为 true 的路径（支持 max_paths 上限防指数爆炸）
+vector<vector<int>> findrbvdPaths(int s, const Graph &graph,unordered_map<int, CCDBG::U_msg>& inner_unitigs, size_t max_paths = 0, bool *out_truncated = nullptr) {
     validPaths.clear();
     vector<int> path;
     unordered_map<int, bool> visited_nodes;
-    dfsrbvdp(graph, s, inner_unitigs, path, visited_nodes);
+    size_t dfs_steps = 0;
+    size_t max_steps = (max_paths > 0) ? (max_paths * 200ULL) : 0ULL;
+    bool truncated = false;
+    dfsrbvdp(graph, s, inner_unitigs, path, visited_nodes, max_paths, dfs_steps, max_steps, truncated);
+    if (out_truncated != nullptr) *out_truncated = truncated;
     return validPaths;
 }
 
@@ -992,7 +1007,7 @@ void output_single_superbubble(std::ofstream &bubbles_file, const Graph &bubble_
     }
 }
 
-pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(const bool &decompose,map<string,int> ColorIds,ofstream &color_similarity_matrix,ofstream &feature_file,size_t &global_col_offset,size_t &nnz_count,const UnitigColorMap<MyBool>& s, double &alpha,ofstream &outfile,ofstream &outfile_bubble,const string &outpre,const bool &bubble_seqs_detail,const bool &bubble_by_len,const bool &matrix,const string &referencegenome,bubblenodes &noderecords,string &reference_str,ofstream &variations_file,ofstream &variations_seq_file,ofstream &variations_sample_file,size_t &bubble_id,ofstream &bubbles_file, ofstream &unitig_sample_mapping_file){
+pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(const bool &decompose,map<string,int> ColorIds,ofstream &color_similarity_matrix,ofstream &feature_file,size_t &global_col_offset,size_t &nnz_count,const UnitigColorMap<MyBool>& s, double &alpha,ofstream &outfile,ofstream &outfile_bubble,const string &outpre,const bool &bubble_seqs_detail,const bool &bubble_by_len,const bool &matrix,const string &referencegenome,bubblenodes &noderecords,string &reference_str,ofstream &variations_file,ofstream &variations_seq_file,ofstream &variations_sample_file,size_t &bubble_id,ofstream &bubbles_file, ofstream &unitig_sample_mapping_file, size_t max_paths){
 
 
     pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p;
@@ -1252,7 +1267,12 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
                         //variations_seq_file <<">source\t"<<sourceid<<"\tsink\t"<<sinkid <<endl;//variations_seq_file annotation
                         for (int node : ref_unitig_path) {
                             if(inner_unitigs[node].u_successors>=2){
-                                vector<vector<int>> disjointpaths = findrbvdPaths(node, bubble_graph,inner_unitigs);
+                                bool _paths_truncated = false;
+                                vector<vector<int>> disjointpaths = findrbvdPaths(node, bubble_graph,inner_unitigs, max_paths, &_paths_truncated);
+                                if (_paths_truncated) {
+                                    cout << "[WARN] SARSfrost --max-paths=" << max_paths << " cap hit at bubble=" << bubble_id << " node=" << node << "; skipping exponential expansion" << endl;
+                                    continue;
+                                }
                                 int ref_begin_index,ref_end_index;
                                 ref_begin_index = refpathindex(ref_unitig_path,node,0);
                                 for (const auto& nonrefpath : disjointpaths) {
@@ -1854,7 +1874,7 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
 
 
 
-void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,const bool &bubble_seqs_detail,const bool &matrix,const string &outpre,const string &referencegenome)
+void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,const bool &bubble_seqs_detail,const bool &matrix,const string &outpre,const string &referencegenome, size_t max_paths)
 {
     //system("ps -ef| grep myprocess");//系统调用shell脚本
     size_t nb_super_bubble = 1;
@@ -1924,7 +1944,7 @@ void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,cons
             //cout<<"source\t"<<unitig.getData()->getData(unitig)->get_id()<<(unitig.strand?"+":"-")<<endl;
             continue;
         } 
-        const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p = extractSuperBubble(decompose,ColorIds,color_similarity_matrix,feature_file,global_col_offset,nnz_count,unitig,alpha,outfile,outfile_bubble,outpre,bubble_seqs_detail,bubble_by_len,matrix,referencegenome,noderecords,reference_str,variations_file,variations_seq_file,variations_sample_file,nb_super_bubble,bubbles_file,unitig_sample_mapping_file);
+        const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p = extractSuperBubble(decompose,ColorIds,color_similarity_matrix,feature_file,global_col_offset,nnz_count,unitig,alpha,outfile,outfile_bubble,outpre,bubble_seqs_detail,bubble_by_len,matrix,referencegenome,noderecords,reference_str,variations_file,variations_seq_file,variations_sample_file,nb_super_bubble,bubbles_file,unitig_sample_mapping_file,max_paths);
         //const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p = ComplexSuperBubble(unitig,referencegenome,noderecords);
         if (!p.first.isEmpty && !p.second.isEmpty)
         {
@@ -1941,7 +1961,7 @@ void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,cons
             //cout<<"source\t"<<node.getData()->getData(node)->get_id()<<(node.strand?"+":"-")<<endl;
             continue;
         }
-        const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p_ = extractSuperBubble(decompose,ColorIds,color_similarity_matrix,feature_file,global_col_offset,nnz_count,node,alpha,outfile,outfile_bubble,outpre,bubble_seqs_detail,bubble_by_len,matrix,referencegenome,noderecords,reference_str,variations_file,variations_seq_file,variations_sample_file,nb_super_bubble,bubbles_file,unitig_sample_mapping_file);
+        const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p_ = extractSuperBubble(decompose,ColorIds,color_similarity_matrix,feature_file,global_col_offset,nnz_count,node,alpha,outfile,outfile_bubble,outpre,bubble_seqs_detail,bubble_by_len,matrix,referencegenome,noderecords,reference_str,variations_file,variations_seq_file,variations_sample_file,nb_super_bubble,bubbles_file,unitig_sample_mapping_file,max_paths);
         //const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p_ = ComplexSuperBubble(node,referencegenome,noderecords);
         if (!p_.first.isEmpty && !p_.second.isEmpty)
         {

@@ -49,6 +49,8 @@ void PrintUsage() {
               << "  -d, --u_seq_detail         Find unitig by seq detail"
               << std::endl
               << "  --decompose                Decompose Superbubble to simplebubble"
+              << std::endl
+              << "  --max-paths <N>            Cap per-node DFS paths in --decompose (0 = unlimited)"
               << std::endl << std::endl;
 }
 
@@ -69,9 +71,10 @@ struct Options {
     bool hadref;
     bool matrix;
 	bool decompose;
+    size_t max_paths;
 
     Options() : nb_threads(1), verbose(false), outprefix("output"), info(false), bubble(false), p(false), uid(0),
-                bubble_by_len(false), bubble_seqs_detail(false), matrix(false), decompose(false), referencegenome(""), u_seq_detail("") {}
+                bubble_by_len(false), bubble_seqs_detail(false), matrix(false), decompose(false), max_paths(0), referencegenome(""), u_seq_detail("") {}
 };
 
 void parseOptions(int argc, char **argv, Options& opt) {
@@ -93,6 +96,7 @@ void parseOptions(int argc, char **argv, Options& opt) {
         {"bubble_seqs_detail", no_argument, 0, 's'},
         {"matrix", no_argument, 0, 'm'},
         {"decompose", no_argument, 0, 0},
+        {"max-paths", required_argument, 0, 0},
         {"p", no_argument, 0, 'p'},
         {0, 0, 0, 0}  // End of options
     };
@@ -145,6 +149,8 @@ void parseOptions(int argc, char **argv, Options& opt) {
 			case 0:  // 处理没有字符对应的长选项
                 if (strcmp(long_options[option_index].name, "decompose") == 0) {
                     opt.decompose = true;
+                } else if (strcmp(long_options[option_index].name, "max-paths") == 0) {
+                    opt.max_paths = static_cast<size_t>(std::stoull(optarg));
                 }
                 break;
             // Handle errors
@@ -472,7 +478,7 @@ void processGraph(const Options& opt, CCDBG& g) {
 
     if (opt.bubble) {
         std::cout << "Finding bubbles" << std::endl;
-        g.findSuperBubble(opt.decompose, opt.bubble_by_len, opt.bubble_seqs_detail, opt.matrix, opt.outprefix, opt.referencegenome);
+        g.findSuperBubble(opt.decompose, opt.bubble_by_len, opt.bubble_seqs_detail, opt.matrix, opt.outprefix, opt.referencegenome, opt.max_paths);
     }
 
     if (opt.uid > 0) {
