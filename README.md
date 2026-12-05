@@ -87,6 +87,7 @@ SARSfrost -g <graph.gfa> -f <graph.bfg_colors> -r <reference.fasta> -b --decompo
 | `-r`, `--referencegenome` | reference genome, used as a coordinate scaffold |
 | `-t`, `--threads` | number of threads (default 1) |
 | `-u`, `--uid` | unitig detail |
+| `--max-paths` | cap per-node DFS path enumeration in `--decompose` (`0` = unlimited, default `0`; recommended e.g. `500` on bacterial or highly tangled pangenomes to prevent exponential blowup) |
 
 ### Optional, no argument
 
@@ -122,6 +123,8 @@ Bifrost build -k 23 -r <batch.fasta> -r <reference.fasta> -c -d -o cdbg/<base>_o
 SARSfrost -g cdbg/<base>_out23.gfa -f cdbg/<base>_out23.bfg_colors \
           -r <reference.fasta> -b --decompose -o bubblerlt/<base>_out23
 ```
+
+For larger or highly recombining bacterial pangenomes (e.g., ~2 Mb chromosomes with tangled repeat bubbles), pass `--max-paths 500` alongside `--decompose` to bound per-node DFS expansion and avoid exponential runtime/disk growth.
 
 `-r` is passed to Bifrost **twice** — once for the batch, once for the reference genome. The
 reference therefore enters as one graph color and a coordinate scaffold, which is why the
