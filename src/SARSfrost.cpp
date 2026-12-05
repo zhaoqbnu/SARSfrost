@@ -32,6 +32,8 @@ void PrintUsage() {
               << "  -r, --referencegenome      Input reference genome file"
               << std::endl
               << "  -u, --uid                  Unitig Detail"
+              << std::endl
+              << "  --max-paths <N>            Cap per-node DFS paths in --decompose (0 = unlimited)"
               << std::endl << std::endl
               << "Optional parameters with no argument:" << std::endl << std::endl
               << "  -v, --verbose              Print information messages during construction"
@@ -49,8 +51,6 @@ void PrintUsage() {
               << "  -d, --u_seq_detail         Find unitig by seq detail"
               << std::endl
               << "  --decompose                Decompose Superbubble to simplebubble"
-              << std::endl
-              << "  --max-paths <N>            Cap per-node DFS paths in --decompose (0 = unlimited)"
               << std::endl << std::endl;
 }
 
