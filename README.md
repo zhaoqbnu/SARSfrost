@@ -87,7 +87,7 @@ SARSfrost -g <graph.gfa> -f <graph.bfg_colors> -r <reference.fasta> -b --decompo
 | `-r`, `--referencegenome` | reference genome, used as a coordinate scaffold |
 | `-t`, `--threads` | number of threads (default 1) |
 | `-u`, `--uid` | unitig detail |
-| `--max-paths` | cap per-node DFS path enumeration in `--decompose` (`0` = unlimited, default `0`; recommended e.g. `500` on bacterial or highly tangled pangenomes to prevent exponential blowup) |
+| `--max-paths` | optional cap on per-node DFS path enumeration in `--decompose` (`0` = unlimited, default `0`; online color-consistency pruning already eliminates chimeric 0-sample paths, and `--max-paths` acts as an additional safety guard on extremely tangled pangenomes) |
 
 ### Optional, no argument
 
@@ -108,10 +108,12 @@ Only `-g` is strictly required, but the analysis in the paper passes `-f`, `-r`,
 ### Output
 
 Per input batch: `*_super_bubble.txt`, `*_bubble_graph.tsv`, `*_unitig_sample_mapping.tsv`,
-`*_Unitig_Id.tsv`, `*_colors.txt`, `*_variations_sample.txt`, and two more files that the
-build also writes: `*_path2empty_records.txt` (diagnostic records, one per line: a key and a
-sequence) and `*_variations_seq.txt`, which is created but stays empty in this build because
-its writer is commented out in `src/CCDBG.cpp`.
+`*_Unitig_Id.tsv`, `*_colors.txt`, `*_variations_sample.txt`, and `*_variations_seq.txt`
+(created as an empty file because its writer is commented out in `src/CCDBG.cpp`).
+`*_path2empty_records.txt` is only created if a zero-sample chimeric path occurs (normally
+absent under online color-consistency DFS pruning). `--decompose` performs pairwise bubble
+arm alignment in-process using prefix/suffix trimming and Gotoh affine-gap DP (falling back
+to external `muscle` only for rare >2,000 × 2,000 bp cores).
 
 ## Example
 
@@ -124,7 +126,7 @@ SARSfrost -g cdbg/<base>_out23.gfa -f cdbg/<base>_out23.bfg_colors \
           -r <reference.fasta> -b --decompose -o bubblerlt/<base>_out23
 ```
 
-For larger or highly recombining bacterial pangenomes (e.g., ~2 Mb chromosomes with tangled repeat bubbles), pass `--max-paths 500` alongside `--decompose` to bound per-node DFS expansion and avoid exponential runtime/disk growth.
+For larger or highly recombining bacterial pangenomes (e.g., ~2 Mb chromosomes with tangled repeat bubbles), online color-consistency pruning and in-process affine-gap alignment run directly with `--decompose`; `--max-paths 500` can optionally be added as an extra per-node DFS safeguard.
 
 `-r` is passed to Bifrost **twice** — once for the batch, once for the reference genome. The
 reference therefore enters as one graph color and a coordinate scaffold, which is why the
