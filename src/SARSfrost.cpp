@@ -8,6 +8,10 @@
 #include <map>
 #include <vector>
 #include <cstdlib>
+#include <cctype>
+#include <cerrno>
+#include <limits>
+#include <stdexcept>
 #include "ColoredCDBG.hpp"
 #include "MyBool.hpp"
 #include "CCDBG.hpp"
@@ -33,7 +37,9 @@ void PrintUsage() {
               << std::endl
               << "  -u, --uid                  Unitig Detail"
               << std::endl
-              << "  --max-paths <N>            Cap per-node DFS paths in --decompose (0 = unlimited)"
+              << "  -d, --u_seq_detail         Find unitig by seq detail"
+              << std::endl
+              << "  --max-paths <N>            Cap per-node DFS paths in --decompose (default: 1000, 0 = unlimited)"
               << std::endl << std::endl
               << "Optional parameters with no argument:" << std::endl << std::endl
               << "  -v, --verbose              Print information messages during construction"
@@ -42,13 +48,13 @@ void PrintUsage() {
               << std::endl
               << "  -b, --bubble               Find Bubbles"
               << std::endl
+              << "  -p                         Find bubbles (uncolored graph mode shorthand)"
+              << std::endl
               << "  -s, --bubble_seqs_detail   Find Bubbles Details (This parameter will output seqs detail in superbubble!)"
               << std::endl
               << "  -m, --matrix               Output color_similarity_matrix"
               << std::endl
               << "  -l, --bubble_by_len        Find Bubbles by Length"
-              << std::endl
-              << "  -d, --u_seq_detail         Find unitig by seq detail"
               << std::endl
               << "  --decompose                Decompose Superbubble to simplebubble"
               << std::endl << std::endl;
@@ -74,8 +80,33 @@ struct Options {
     size_t max_paths;
 
     Options() : nb_threads(1), verbose(false), outprefix("output"), info(false), bubble(false), p(false), uid(0),
-                bubble_by_len(false), bubble_seqs_detail(false), matrix(false), decompose(false), max_paths(0), referencegenome(""), u_seq_detail("") {}
+                bubble_by_len(false), bubble_seqs_detail(false), matrix(false), decompose(false), max_paths(1000), referencegenome(""), u_seq_detail("") {}
 };
+
+static size_t parseSizeTArg(const char* optname, const char* val, bool allow_zero) {
+    if (val == nullptr || *val == '\0') {
+        throw std::invalid_argument(std::string("Empty value for ") + optname);
+    }
+    const char* p = val;
+    while (*p && std::isspace(static_cast<unsigned char>(*p))) ++p;
+    if (*p == '\0' || *p == '-') {
+        throw std::invalid_argument(std::string("Invalid non-negative integer for ") + optname + ": " + val);
+    }
+    char* end = nullptr;
+    errno = 0;
+    unsigned long long parsed = std::strtoull(p, &end, 10);
+    if (errno == ERANGE || end == p) {
+        throw std::invalid_argument(std::string("Invalid integer for ") + optname + ": " + val);
+    }
+    while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
+    if (*end != '\0') {
+        throw std::invalid_argument(std::string("Invalid integer for ") + optname + ": " + val);
+    }
+    if (!allow_zero && parsed == 0) {
+        throw std::invalid_argument(std::string("Value for ") + optname + " must be >= 1");
+    }
+    return static_cast<size_t>(parsed);
+}
 
 void parseOptions(int argc, char **argv, Options& opt) {
     int oc; // option character
@@ -101,70 +132,81 @@ void parseOptions(int argc, char **argv, Options& opt) {
         {0, 0, 0, 0}  // End of options
     };
 
-    int option_index = 0;
-    while ((oc = getopt_long(argc, argv, "o:t:g:f:r:u:d:ibvpslm", long_options, &option_index)) != -1) {
-        switch (oc) {
-            case 'g':
-                opt.graphfile = optarg;
-                break;
-            case 'f':
-                opt.colorfile = optarg;
-                break;
-            case 'o':
-                opt.outprefix = optarg;
-                break;
-            case 'r':
-                opt.referencegenome = optarg;
-                break;
-            case 't':
-                opt.nb_threads = std::atoi(optarg);
-                break;
-            case 'u':
-                opt.uid = std::atoi(optarg);
-                break;
-            case 'd':
-                opt.u_seq_detail = optarg;
-                break;
-            case 'v':
-                opt.verbose = true;
-                break;
-            case 'i':
-                opt.info = true;
-                break;
-            case 'b':
-                opt.bubble = true;
-                break;
-            case 'l':
-                opt.bubble_by_len = true;
-                break;
-            case 's':
-                opt.bubble_seqs_detail = true;
-                break;
-            case 'm':
-                opt.matrix = true;
-                break;
-            case 'p':
-                opt.p = true;
-                break;
-			case 0:  // 处理没有字符对应的长选项
-                if (strcmp(long_options[option_index].name, "decompose") == 0) {
-                    opt.decompose = true;
-                } else if (strcmp(long_options[option_index].name, "max-paths") == 0) {
-                    opt.max_paths = static_cast<size_t>(std::stoull(optarg));
+    try {
+        int option_index = 0;
+        while ((oc = getopt_long(argc, argv, "o:t:g:f:r:u:d:ibvpslm", long_options, &option_index)) != -1) {
+            switch (oc) {
+                case 'g':
+                    opt.graphfile = optarg;
+                    break;
+                case 'f':
+                    opt.colorfile = optarg;
+                    break;
+                case 'o':
+                    opt.outprefix = optarg;
+                    break;
+                case 'r':
+                    opt.referencegenome = optarg;
+                    break;
+                case 't':
+                    opt.nb_threads = parseSizeTArg("-t/--threads", optarg, false);
+                    break;
+                case 'u': {
+                    size_t uid_val = parseSizeTArg("-u/--uid", optarg, false);
+                    if (uid_val > static_cast<size_t>(std::numeric_limits<int>::max())) {
+                        throw std::invalid_argument("Value for -u/--uid exceeds int range");
+                    }
+                    opt.uid = static_cast<int>(uid_val);
+                    break;
                 }
-                break;
-            // Handle errors
-            case ':':  // Missing option argument
-            case '?':  // Unknown option
-            default:
-                std::cout << "Invalid option\n";
-                PrintUsage();
-                exit(EXIT_FAILURE);
+                case 'd':
+                    opt.u_seq_detail = optarg;
+                    break;
+                case 'v':
+                    opt.verbose = true;
+                    break;
+                case 'i':
+                    opt.info = true;
+                    break;
+                case 'b':
+                    opt.bubble = true;
+                    break;
+                case 'l':
+                    opt.bubble_by_len = true;
+                    break;
+                case 's':
+                    opt.bubble_seqs_detail = true;
+                    break;
+                case 'm':
+                    opt.matrix = true;
+                    break;
+                case 'p':
+                    opt.p = true;
+                    break;
+                case 0:  // 处理没有字符对应的长选项
+                    if (strcmp(long_options[option_index].name, "decompose") == 0) {
+                        opt.decompose = true;
+                    } else if (strcmp(long_options[option_index].name, "max-paths") == 0) {
+                        opt.max_paths = parseSizeTArg("--max-paths", optarg, true);
+                    }
+                    break;
+                // Handle errors
+                case ':':  // Missing option argument
+                case '?':  // Unknown option
+                default:
+                    std::cerr << "Invalid option\n";
+                    PrintUsage();
+                    exit(EXIT_FAILURE);
+            }
         }
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << std::endl;
+        PrintUsage();
+        exit(EXIT_FAILURE);
     }
 
     if (opt.graphfile.empty()) {
-        std::cout << "No input file given to load Bifrost graph!" << std::endl;
+        std::cerr << "No input file given to load Bifrost graph!" << std::endl;
         PrintUsage();
         exit(EXIT_FAILURE);
     }
@@ -372,22 +414,27 @@ return nb_cc;
 
 
 string ref_str(string referencegenome){
+	if (referencegenome.empty()) return "";
 	ifstream ref;
 	ref.open(referencegenome, ios::in);
 	if (!ref.is_open())
 	{
-		cout << "Can not open the file " << referencegenome << endl;
-		return "";
+		throw std::runtime_error("Cannot open reference genome file: " + referencegenome);
 	}
 	string s;
 	string seqs = "";
 	while (getline(ref, s))
 	{
-		if(s.substr(0,1)==">") continue;
-		s.erase(std::remove(s.begin(), s.end(), '\n'), s.end());
-		seqs+=s;
+		if (!s.empty() && s[0] == '>') continue;
+		for (unsigned char ch : s) {
+			if (std::isspace(ch)) continue;
+			seqs.push_back(static_cast<char>(std::toupper(ch)));
+		}
 	}
 	ref.close();
+	if (seqs.empty()) {
+		throw std::runtime_error("Reference genome file contains no sequence: " + referencegenome);
+	}
 	return seqs;
 }
 
@@ -484,23 +531,37 @@ void processGraph(const Options& opt, CCDBG& g) {
     if (opt.uid > 0) {
         std::cout << "Finding Unitig " << opt.uid << std::endl;
         UnitigColorMap<MyBool> unitig = g.findUnitigdetail(opt.uid, opt.referencegenome);
-        std::string useq = unitig.referenceUnitigToString();
-		if(opt.referencegenome!=""){
-			std::string refseqs = ref_str(opt.referencegenome);
-        	int upos = refseqs.find(useq);
-        	std::cout << "Unitig in ref pos is " << upos << std::endl;
-		}
+        if (unitig.isEmpty) {
+            std::cout << "Unitig " << opt.uid << " not found" << std::endl;
+        } else {
+            std::string useq = unitig.referenceUnitigToString();
+            if (!opt.referencegenome.empty()) {
+                std::string refseqs = ref_str(opt.referencegenome);
+                size_t upos_sz = refseqs.find(useq);
+                int upos = (upos_sz == std::string::npos) ? -1 : static_cast<int>(upos_sz);
+                std::cout << "Unitig in ref pos is " << upos << std::endl;
+            }
+        }
     }
 
     if (!opt.u_seq_detail.empty()) {
+        std::string query_seq = opt.u_seq_detail;
+        std::transform(query_seq.begin(), query_seq.end(), query_seq.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
         size_t pos = 0;
-        size_t len = opt.u_seq_detail.size();
-        UnitigColorMap<MyBool> unitig = g.findUnitig((char *)opt.u_seq_detail.c_str(), pos, len);
-        std::cout << unitig.getData()->getData(unitig)->get_id() << std::endl;
+        size_t len = query_seq.size();
+        UnitigColorMap<MyBool> unitig = g.findUnitig(query_seq.c_str(), pos, len);
+        if (unitig.isEmpty) {
+            std::cout << "Unitig not found for sequence: " << opt.u_seq_detail << std::endl;
+        } else {
+            std::cout << unitig.getData()->getData(unitig)->get_id() << std::endl;
+        }
     }
 }
 
 void processGraph(const Options& opt, CDBG& g) {
+    g.setUnitigId();
+
     if (opt.info) {
         g.printInfo(opt.verbose, opt.outprefix);
     }
@@ -533,9 +594,9 @@ int main(int argc, char *argv[]) {
     try {
         if (!opt.colorfile.empty()) {
             ColoredCDBG<MyBool> ccdbg;
-            // Read graph with 1 thread to guarantee deterministic unitig ordering across -t values;
-            // opt.nb_threads is used to parallelize --decompose in findSuperBubble.
-            if (ccdbg.read(opt.graphfile, opt.colorfile, 1, opt.verbose)) {
+            // Read graph with opt.nb_threads; deterministic unitig/bubble ordering across -t values
+            // is guaranteed by canonical sequence sorting in setUnitigId() and ID-ordered traversal in findSuperBubble().
+            if (ccdbg.read(opt.graphfile, opt.colorfile, opt.nb_threads, opt.verbose)) {
                 std::cout << "Graph loading successful" << std::endl;
                 CCDBG g(ccdbg);
                 processGraph(opt, g);

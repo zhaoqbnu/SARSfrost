@@ -25,6 +25,7 @@ using namespace std;
 
 #include <cstdio>
 #include <cstring>
+#include <cctype>
 #include <memory>
 #include <stdexcept>
 
@@ -123,21 +124,22 @@ std::string runMuscle(const std::string& seq1, const std::string& seq2) {
 
     // Open a pipe to MUSCLE
     std::string command = "echo -e \"" + input + "\" | ([ -x /home/zhaoq/software/muscle ] && /home/zhaoq/software/muscle || muscle) -in - -out /dev/stdout -quiet";
-    FILE* pipe = popen(command.c_str(), "r");  // Convert the std::string to const char* using c_str()
-    
+    FILE* pipe = popen(command.c_str(), "r");
     if (!pipe) {
-        throw std::runtime_error("Failed to run MUSCLE command");
+        throw std::runtime_error("Failed to spawn MUSCLE command");
     }
 
     // Read the output of MUSCLE from the pipe
-    char buffer[128];
+    char buffer[256];
     std::string result;
     while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
         result += buffer;
     }
 
-    // Close the pipe
-    fclose(pipe);
+    int status = pclose(pipe);
+    if (status != 0 || result.empty()) {
+        throw std::runtime_error("External MUSCLE aligner failed (exit status " + std::to_string(status) + "); ensure 'muscle' is installed and executable");
+    }
 
     return result;
 }
@@ -165,9 +167,6 @@ std::string Alignment2Vars(const std::string &bestAlignedSeq1, const std::string
             }
             deletedSeq += base1;  // 收集被删除的序列
         } else if (base1 != '-' && base2 != '-') {  // 处理SNP或匹配
-            if (base1 != base2) {  // SNP
-                result << base1 << i + 1-ins_num + start_pos  << base2 << "|";
-            }
             if (delStart != -1) {
                 result << "del" << delStart-ins_num+start_pos << "_" << deletedSeq << "_" << i-ins_num+start_pos << "|";
                 delStart = -1;  // 重置删除区域
@@ -179,10 +178,16 @@ std::string Alignment2Vars(const std::string &bestAlignedSeq1, const std::string
                 ins_num+=insertedSeq.length();
                 insertedSeq.clear();
             }
+            if (base1 != base2) {  // SNP（在 ins_num 更新后计算参考坐标）
+                result << base1 << i + 1-ins_num + start_pos  << base2 << "|";
+            }
         }
     }
 
-    // 如果最后一个位置仍然是插入区域的结束
+    // 如果最后一个位置仍然是删除或插入区域的结束
+    if (delStart != -1) {
+        result << "del" << delStart-ins_num+start_pos << "_" << deletedSeq << "_" << static_cast<int>(bestAlignedSeq1.length())-ins_num+start_pos << "|";
+    }
     if (insStart != -1) {
         result << "ins" << insStart-ins_num+start_pos << "_" << insertedSeq << "_" << insStart-ins_num+insertedSeq.length()-1+start_pos << "|";
     }
@@ -240,9 +245,6 @@ std::string sequenceAlignment2Vars(const std::string &bestAlignedSeq1, const std
             }
             deletedSeq += base1;  // 收集被删除的序列
         } else if (base1 != '-' && base2 != '-') {  // 处理SNP或匹配
-            if (base1 != base2) {  // SNP
-                result << base1 << i + 1-ins_num + start_pos  << base2 << "|";
-            }
             if (delStart != -1) {
                 result << "del" << delStart-ins_num+start_pos << "_" << deletedSeq << "_" << i-ins_num+start_pos << "|";
                 delStart = -1;  // 重置删除区域
@@ -254,10 +256,16 @@ std::string sequenceAlignment2Vars(const std::string &bestAlignedSeq1, const std
                 ins_num+=insertedSeq.length();
                 insertedSeq.clear();
             }
+            if (base1 != base2) {  // SNP（在 ins_num 更新后计算参考坐标）
+                result << base1 << i + 1-ins_num + start_pos  << base2 << "|";
+            }
         }
     }
 
-    // 如果最后一个位置仍然是插入区域的结束
+    // 如果最后一个位置仍然是删除或插入区域的结束
+    if (delStart != -1) {
+        result << "del" << delStart-ins_num+start_pos << "_" << deletedSeq << "_" << static_cast<int>(bestAlignedSeq1.length())-ins_num+start_pos << "|";
+    }
     if (insStart != -1) {
         result << "ins" << insStart-ins_num+start_pos << "_" << insertedSeq << "_" << insStart-ins_num+insertedSeq.length()-1+start_pos << "|";
     }
@@ -303,7 +311,8 @@ map<int,tuple<string,int,string,int>> Alignment2VarsMap(const string &bestAligne
     int del_pos_seq2 = -1;
     std::ostringstream result;
     string var_detail;
-    map<int,tuple<string,int,string,int>> var_rlts;//{var_pos(seq1系), var_type, var_len, var, var_pos_seq2(新增)}
+    int var_idx = 0;
+    map<int,tuple<string,int,string,int>> var_rlts;//{var_idx(递增序号避免相邻Ins与SNP键冲突), var_type, var_len, var, var_pos_seq2}
     for (int i = 0; i < bestAlignedSeq1.length(); i++) {
         char base1 = bestAlignedSeq1[i];
         char base2 = bestAlignedSeq2[i];
@@ -321,32 +330,38 @@ map<int,tuple<string,int,string,int>> Alignment2VarsMap(const string &bestAligne
             }
             deletedSeq += base1;  // 收集被删除的序列
         } else if (base1 != '-' && base2 != '-') {  // 处理SNP或匹配
-            if (base1 != base2) {  // SNP
-                var_detail = base1+ to_string(i + 1-ins_num + start_pos) + base2;
-                var_rlts[i + 1-ins_num]=make_tuple("SNP",1,var_detail, seq2_pos + 1);
-            }
             if (delStart != -1) {
                 var_detail = "del" + to_string(delStart-ins_num+start_pos) + "_" + deletedSeq+ "_" +to_string(i-ins_num+start_pos) ;
-                var_rlts[delStart-ins_num]=make_tuple("Del",deletedSeq.size(),var_detail, del_pos_seq2);
+                var_rlts[var_idx++]=make_tuple("Del",deletedSeq.size(),var_detail, del_pos_seq2);
                 delStart = -1;  // 重置删除区域
                 deletedSeq.clear();
             }
             if (insStart != -1) {
                 var_detail="ins" +to_string(insStart-ins_num+start_pos)  + "_" + insertedSeq + "_" + to_string(insStart-ins_num+insertedSeq.length()-1+start_pos);
-                var_rlts[insStart-ins_num]=make_tuple("Ins",insertedSeq.size(),var_detail, ins_start_seq2);
+                var_rlts[var_idx++]=make_tuple("Ins",insertedSeq.size(),var_detail, ins_start_seq2);
                 insStart = -1;  // 重置插入区域
                 ins_num+=insertedSeq.length();
                 insertedSeq.clear();
+            }
+            if (base1 != base2) {  // SNP（在 ins_num 更新后计算参考坐标）
+                var_detail = base1+ to_string(i + 1-ins_num + start_pos) + base2;
+                var_rlts[var_idx++]=make_tuple("SNP",1,var_detail, seq2_pos + 1);
             }
         }
         if (base2 != '-') seq2_pos += 1;  // 新增：本列若消耗了一个真实seq2碱基，计数器前进
     }
 
-    // 如果最后一个位置仍然是插入区域的结束
+    // 如果最后一个位置仍然是删除或插入区域的结束
+    if (delStart != -1) {
+        int end_pos = static_cast<int>(bestAlignedSeq1.length()) - ins_num + start_pos;
+        var_detail = "del" + to_string(delStart - ins_num + start_pos) + "_" + deletedSeq + "_" + to_string(end_pos);
+        result << var_detail << "|";
+        var_rlts[var_idx++] = make_tuple("Del", deletedSeq.size(), var_detail, del_pos_seq2);
+    }
     if (insStart != -1) {
         var_detail = "ins" + to_string(insStart-ins_num+start_pos) + "_" + insertedSeq + "_" + to_string(insStart-ins_num+insertedSeq.length()-1+start_pos);
         result << var_detail << "|";
-        var_rlts[insStart-ins_num]=make_tuple("Ins",insertedSeq.size(),var_detail, ins_start_seq2);
+        var_rlts[var_idx++]=make_tuple("Ins",insertedSeq.size(),var_detail, ins_start_seq2);
     }
     std::string resultStr = result.str();
     return var_rlts;
@@ -501,29 +516,27 @@ static bool alignPairwiseAffine(const std::string &seq1, const std::string &seq2
 
 map<int,tuple<string,int,string,int>> sequenceAlignmentMuscle(const std::string &seq1, const std::string &seq2, int start_pos) {
     map<int,tuple<string,int,string,int>> rlts;
-    try {
-        std::string bestAlignedSeq1, bestAlignedSeq2;
-        if (!alignPairwiseAffine(seq1, seq2, bestAlignedSeq1, bestAlignedSeq2)) {
-            std::string alignmentResult = runMuscle(seq1, seq2);
-            extractMuscleSequences(alignmentResult, bestAlignedSeq1, bestAlignedSeq2);
+    std::string bestAlignedSeq1, bestAlignedSeq2;
+    if (!alignPairwiseAffine(seq1, seq2, bestAlignedSeq1, bestAlignedSeq2)) {
+        std::string alignmentResult = runMuscle(seq1, seq2);
+        extractMuscleSequences(alignmentResult, bestAlignedSeq1, bestAlignedSeq2);
+        if (bestAlignedSeq1.empty() || bestAlignedSeq2.empty() || bestAlignedSeq1.size() != bestAlignedSeq2.size()) {
+            throw std::runtime_error("External MUSCLE aligner returned empty or malformed alignment");
         }
-        map<int,tuple<string,int,string,int>> allvars = Alignment2VarsMap(bestAlignedSeq1,bestAlignedSeq2,start_pos);
-        
-        for (const auto &entry : allvars) {
-            int key = entry.first;
-            const auto &value = entry.second;
-            // 使用 std::get 访问 tuple 元素
-            string var_type = std::get<0>(value);
-            int var_len = std::get<1>(value);
-            string var_detail = std::get<2>(value);
-            int var_pos_seq2 = std::get<3>(value);  // 新增：seq2原生坐标
-            rlts[key] = make_tuple(var_detail,var_len,var_type,var_pos_seq2);
-        }
-        return rlts;
-    } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << std::endl;
-        return rlts;
     }
+    map<int,tuple<string,int,string,int>> allvars = Alignment2VarsMap(bestAlignedSeq1,bestAlignedSeq2,start_pos);
+    
+    for (const auto &entry : allvars) {
+        int key = entry.first;
+        const auto &value = entry.second;
+        // 使用 std::get 访问 tuple 元素
+        string var_type = std::get<0>(value);
+        int var_len = std::get<1>(value);
+        string var_detail = std::get<2>(value);
+        int var_pos_seq2 = std::get<3>(value);  // 新增：seq2原生坐标
+        rlts[key] = make_tuple(var_detail,var_len,var_type,var_pos_seq2);
+    }
+    return rlts;
 }
 
 
@@ -1059,19 +1072,34 @@ CCDBG::CCDBG(ColoredCDBG<MyBool> &graph) : ccdbg(graph)
 void CCDBG::setUnitigId(const string &outpre,const string &referencegenome)
 {
     cout << "CCDBG::setUnitigId(): Setting Unitig Id" << endl;
-    ofstream output(outpre + "_Unitig_Id.tsv", ofstream::out);
+    const string outpath = outpre + "_Unitig_Id.tsv";
+    ofstream output(outpath, ofstream::out);
+    if (!output.is_open()) {
+        throw std::runtime_error("Cannot open output file: " + outpath);
+    }
     output << "unitig_id\tstrand\tseq\n";
-    size_t id = 0;
-    Dynamic M;
+    vector<pair<string, UnitigColorMap<MyBool>>> sorted_unitigs;
+    sorted_unitigs.reserve(ccdbg.size());
     for (const auto &unitig : ccdbg)
     {
-        vector<string> colornames = unitig.getData()->getSubUnitigColorNames(unitig);
-        //bool unitig_is_ref = M.is_element_in_vector(colornames,referencegenome);//判断untig是否经过reference序列
+        sorted_unitigs.emplace_back(unitig.referenceUnitigToString(), unitig);
+    }
+    sort(sorted_unitigs.begin(), sorted_unitigs.end(),
+         [](const pair<string, UnitigColorMap<MyBool>> &a, const pair<string, UnitigColorMap<MyBool>> &b) {
+             if (a.first != b.first) return a.first < b.first;
+             return a.second.strand < b.second.strand;
+         });
+    size_t id = 0;
+    for (auto &entry : sorted_unitigs)
+    {
+        const auto &unitig = entry.second;
         (unitig.getData()->getData(unitig))->set_id(++id);
-	    //output << id << "\t" << (unitig.strand?"+":"-") << "\t" << unitig.referenceUnitigToString() << "\t" << (unitig_is_ref?"ref":"") << endl;
-            output << id << "\t" << (unitig.strand?"+":"-") << "\t" << unitig.referenceUnitigToString() << endl;
+        output << id << "\t" << (unitig.strand ? "+" : "-") << "\t" << entry.first << "\n";
     }
     output.close();
+    if (!output) {
+        throw std::runtime_error("Failed writing output file: " + outpath);
+    }
 }
 
 map<string, int> CCDBG::setColorId(ofstream &colorfiles)
@@ -1132,7 +1160,11 @@ void CCDBG::printInfo(const bool &verbose, const string &outpre)
         }
         cout << ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>" << endl;
     }
-    ofstream output(outpre + "_graph_info.txt", ofstream::out);
+    const string outpath = outpre + "_graph_info.txt";
+    ofstream output(outpath, ofstream::out);
+    if (!output.is_open()) {
+        throw std::runtime_error("Cannot open output file: " + outpath);
+    }
     output << "k:" << ccdbg.getK() << "\t";
     output << "g:" << ccdbg.getG() << "\t";
     output << "NbColors:" << ccdbg.getNbColors() << "\t";
@@ -1145,6 +1177,9 @@ void CCDBG::printInfo(const bool &verbose, const string &outpre)
         output << col << endl;
     }
     output.close();
+    if (!output) {
+        throw std::runtime_error("Failed writing output file: " + outpath);
+    }
 }
 
 
@@ -1202,6 +1237,65 @@ static vector<int> findMajorAlleleBackbone(const Graph& bubble_graph, const unor
     }
     if (!reachable.count(sinkid)) return {};
 
+    // Phase 1: Best-first search maximizing exact whole-path color intersection size
+    // Because |C(p) ∩ C(v)| is monotonically non-increasing, the first pop of sinkid
+    // is guaranteed to maximize the number of real samples traversing the full backbone.
+    auto src_it = inner_unitigs.find(sourceid);
+    if (src_it != inner_unitigs.end() && !src_it->second.u_colids.empty()) {
+        struct BackboneState {
+            size_t intersect_sz;
+            size_t sum_cols;
+            int node;
+            vector<int> path;
+            vector<int> colids;
+            bool operator<(const BackboneState& o) const {
+                if (intersect_sz != o.intersect_sz) return intersect_sz < o.intersect_sz;
+                return sum_cols < o.sum_cols;
+            }
+        };
+        priority_queue<BackboneState> pq;
+        BackboneState init;
+        init.intersect_sz = src_it->second.u_colids.size();
+        init.sum_cols = src_it->second.u_cols;
+        init.node = sourceid;
+        init.path = {sourceid};
+        init.colids = src_it->second.u_colids;
+        pq.push(std::move(init));
+
+        unordered_map<int, size_t> node_pops;
+        size_t total_pops = 0;
+        const size_t MAX_NODE_POPS = 64;
+        const size_t MAX_TOTAL_POPS = 20000;
+
+        while (!pq.empty() && total_pops < MAX_TOTAL_POPS) {
+            BackboneState cur = pq.top();
+            pq.pop();
+            ++total_pops;
+            if (cur.node == sinkid) {
+                return cur.path;
+            }
+            if (++node_pops[cur.node] > MAX_NODE_POPS) continue;
+            auto git = bubble_graph.find(cur.node);
+            if (git == bubble_graph.end()) continue;
+            for (int v : git->second) {
+                if (!reachable.count(v)) continue;
+                if (find(cur.path.begin(), cur.path.end(), v) != cur.path.end()) continue;
+                vector<int> next_colids = intersectSortedIntVectors(cur.colids, inner_unitigs.at(v).u_colids);
+                if (next_colids.empty()) continue;
+                BackboneState nxt;
+                nxt.intersect_sz = next_colids.size();
+                nxt.sum_cols = cur.sum_cols + inner_unitigs.at(v).u_cols;
+                nxt.node = v;
+                nxt.path = cur.path;
+                nxt.path.push_back(v);
+                nxt.colids = std::move(next_colids);
+                pq.push(std::move(nxt));
+            }
+        }
+    }
+
+    // Phase 2 fallback: if no single sample traverses sourceid->sinkid (e.g., fragmented cohort),
+    // fall back to Kahn topological DAG DP maximizing (bottleneck u_cols, total u_cols).
     unordered_map<int, int> indeg;
     for (int u : reachable) indeg[u] = 0;
     for (int u : reachable) {
@@ -1212,7 +1306,6 @@ static vector<int> findMajorAlleleBackbone(const Graph& bubble_graph, const unor
         }
     }
 
-    // Kahn topological order + DP maximizing (bottleneck sample support, total sample support)
     queue<int> topo_q;
     for (const auto& kv : indeg) {
         if (kv.second == 0) topo_q.push(kv.first);
@@ -1262,18 +1355,22 @@ string ref_2str(string referencegenome){
 	ref.open(referencegenome, ios::in);
 	if (!ref.is_open())
 	{
-		cout << "Can not open the file " << referencegenome << endl;
-		return "";
+		throw std::runtime_error("Cannot open reference genome file: " + referencegenome);
 	}
 	string s;
 	string seqs = "";
 	while (getline(ref, s))
 	{
-		if(s.substr(0,1)==">") continue;
-		s.erase(std::remove(s.begin(), s.end(), '\n'), s.end());
-		seqs+=s;
+		if (!s.empty() && s[0] == '>') continue;
+		for (unsigned char ch : s) {
+			if (std::isspace(ch)) continue;
+			seqs.push_back(static_cast<char>(std::toupper(ch)));
+		}
 	}
 	ref.close();
+	if (seqs.empty()) {
+		throw std::runtime_error("Reference genome file contains no sequence: " + referencegenome);
+	}
 	return seqs;
 }
 
@@ -1293,6 +1390,8 @@ struct BubbleDecomposeResult {
     string path2empty_out;
     string error_records_out;
     string log_out;
+    bool has_error = false;
+    string error_msg;
 };
 
 static BubbleDecomposeResult decomposeBubbleTask(
@@ -1317,7 +1416,7 @@ static BubbleDecomposeResult decomposeBubbleTask(
             kv.second.u_colids = buildSortedColorIds(kv.second.u_colnames, ColorIds);
         }
         vs_ss << "<" << sourceid << "_" << sinkid << ">\n";
-        unordered_map<string, set<string>> var_samples;
+        map<string, set<string>> var_samples;
         int var_start = 0, source_pos = 0, sink_pos = 0, var_len = 0;
         string curve_var = "", path_direction, temp_seq;
         bool need_reverse = false, real_seq = true;
@@ -1385,7 +1484,7 @@ static BubbleDecomposeResult decomposeBubbleTask(
                         if (nonrefpath.size() == 3) {
                             for (const auto &entry : path_variations) {
                                 string vkey = "local:" + std::get<0>(entry.second);
-                                for (int cid : inner_unitigs[nonrefpath[1]].u_colids) var_samples[vkey].insert(id_to_seqid[cid]);
+                                for (int cid : path2_colids) var_samples[vkey].insert(id_to_seqid[cid]);
                             }
                         } else {
                             const double OUTLIER_FRACTION = 0.05;
@@ -1412,6 +1511,9 @@ static BubbleDecomposeResult decomposeBubbleTask(
                                     vector<int> tempcolids = intersectMultipleSortedIntVectors(unitig_colids);
                                     string vkey = "local:" + vardetail;
                                     for (int cid : tempcolids) var_samples[vkey].insert(id_to_seqid[cid]);
+                                } else {
+                                    string closure_id = to_string(nonrefpath[0]) + "_" + to_string(nonrefpath.back());
+                                    err_ss << closure_id << "\tlocal:" << vardetail << "\n";
                                 }
                             }
                         }
@@ -1421,17 +1523,26 @@ static BubbleDecomposeResult decomposeBubbleTask(
         } else {
             temp_seq = inner_unitigs[sourceid].u_strand == "+" ? inner_unitigs[sourceid].u_seq : inner_unitigs[sourceid].u_seq_;
             size_t source_pos_sz = reference_str.find(temp_seq);
+            size_t sink_pos_sz = string::npos;
             need_reverse = (source_pos_sz == string::npos);
             if (!need_reverse) {
                 source_pos = static_cast<int>(source_pos_sz);
                 string sink_s = (inner_unitigs[sinkid].u_strand == "+" ? inner_unitigs[sinkid].u_seq : inner_unitigs[sinkid].u_seq_);
-                sink_pos = static_cast<int>(reference_str.find(sink_s.substr(0, min((size_t)k, sink_s.size()))));
+                sink_pos_sz = reference_str.find(sink_s.substr(0, min((size_t)k, sink_s.size())));
             } else {
-                source_pos = static_cast<int>(reference_str.find(reverse_complement(temp_seq)));
+                source_pos_sz = reference_str.find(reverse_complement(temp_seq));
                 string sink_s = (inner_unitigs[sinkid].u_strand == "+" ? inner_unitigs[sinkid].u_seq_ : inner_unitigs[sinkid].u_seq);
                 size_t sk_off = (sink_s.size() >= (size_t)k) ? (sink_s.size() - (size_t)k) : 0;
-                sink_pos = static_cast<int>(reference_str.find(sink_s.substr(sk_off, min((size_t)k, sink_s.size()))));
+                sink_pos_sz = reference_str.find(sink_s.substr(sk_off, min((size_t)k, sink_s.size())));
             }
+            if (source_pos_sz == string::npos || sink_pos_sz == string::npos) {
+                log_ss << "[WARN] Failed to locate bubble=" << bubble_id << " endpoints (" << sourceid << "_" << sinkid << ") in reference sequence; skipping reference-coordinate decomposition\n";
+                res.variations_sample_out = vs_ss.str();
+                res.log_out = log_ss.str();
+                return res;
+            }
+            source_pos = static_cast<int>(source_pos_sz);
+            sink_pos = static_cast<int>(sink_pos_sz);
             path_direction = sink_pos > source_pos ? "+" : "-";
             for (int node : ref_unitig_path) {
                 if (inner_unitigs[node].u_successors >= 2) {
@@ -1470,7 +1581,12 @@ static BubbleDecomposeResult decomposeBubbleTask(
                             }
                             path1_seq = path1_seq.substr((size_t)_pos, var_len);
                         }
-                        var_start = reference_str.find(path1_seq);
+                        size_t var_start_sz = reference_str.find(path1_seq);
+                        if (var_start_sz == string::npos) {
+                            log_ss << "[WARN] Failed to locate reference segment for bubble=" << bubble_id << " closure=" << closure_id << "; skipping path\n";
+                            continue;
+                        }
+                        var_start = static_cast<int>(var_start_sz);
 
                         string path2_seq = "";
                         vector<PathUnitigInterval> unitig_interval;
@@ -1530,7 +1646,7 @@ static BubbleDecomposeResult decomposeBubbleTask(
                             map<int, tuple<string, int, string, int>> path_variations = sequenceAlignmentMuscle(path1_seq, path2_seq, var_start);
                             if (nonrefpath.size() == 3) {
                                 for (const auto &entry : path_variations) {
-                                    for (int cid : inner_unitigs[nonrefpath[1]].u_colids) var_samples[std::get<0>(entry.second)].insert(id_to_seqid[cid]);
+                                    for (int cid : path2_colids) var_samples[std::get<0>(entry.second)].insert(id_to_seqid[cid]);
                                 }
                             } else {
                                 const double OUTLIER_FRACTION = 0.05;
@@ -1580,7 +1696,9 @@ static BubbleDecomposeResult decomposeBubbleTask(
             }
         }
     } catch (const std::exception &e) {
-        log_ss << "[DEBUG-CRASH-CAUGHT] decompose bubble_id=" << bubble_id << " source_unitig_id=" << sourceid << " what()=" << e.what() << "\n";
+        res.has_error = true;
+        res.error_msg = "Decompose failed at bubble_id=" + to_string(bubble_id) + " source_unitig_id=" + to_string(sourceid) + ": " + e.what();
+        log_ss << "[ERROR] " << res.error_msg << "\n";
     }
 
     res.variations_sample_out = vs_ss.str();
@@ -1623,31 +1741,46 @@ static void flushDecomposeBatch(
         for (auto &t : workers) t.join();
     }
 
+    string first_error;
     for (size_t i = 0; i < results.size(); ++i) {
         if (!results[i].variations_sample_out.empty()) {
             variations_sample_file << results[i].variations_sample_out;
         }
         if (!results[i].path2empty_out.empty()) {
-            ofstream f(outpre + "_path2empty_records.txt", ios::app);
+            const string p2e_path = outpre + "_path2empty_records.txt";
+            ofstream f(p2e_path, ios::app);
+            if (!f.is_open()) throw std::runtime_error("Cannot open output file: " + p2e_path);
             f << results[i].path2empty_out;
+            f.close();
+            if (!f) throw std::runtime_error("Failed writing output file: " + p2e_path);
         }
         if (!results[i].error_records_out.empty()) {
-            ofstream f(outpre + "_error_records.txt", ios::app);
+            const string err_path = outpre + "_error_records.txt";
+            ofstream f(err_path, ios::app);
+            if (!f.is_open()) throw std::runtime_error("Cannot open output file: " + err_path);
             f << results[i].error_records_out;
+            f.close();
+            if (!f) throw std::runtime_error("Failed writing output file: " + err_path);
         }
         if (!results[i].log_out.empty()) {
             cout << results[i].log_out;
         }
+        if (results[i].has_error && first_error.empty()) {
+            first_error = results[i].error_msg;
+        }
     }
     batch.clear();
+    if (!first_error.empty()) {
+        throw std::runtime_error(first_error);
+    }
 }
 
 pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(const bool &decompose,const map<string,int> &ColorIds,const vector<string> &id_to_seqid,ofstream &color_similarity_matrix,ofstream &feature_file,size_t &global_col_offset,size_t &nnz_count,const UnitigColorMap<MyBool>& s, double &alpha,ofstream &outfile,ofstream &outfile_bubble,const string &outpre,const bool &bubble_seqs_detail,const bool &bubble_by_len,const bool &matrix,const string &referencegenome,bubblenodes &noderecords,string &reference_str,ofstream &variations_file,ofstream &variations_seq_file,ofstream &variations_sample_file,size_t &bubble_id,ofstream &bubbles_file, ofstream &unitig_sample_mapping_file, size_t max_paths, vector<BubbleDecomposeTask> *decompose_batch){
 
 
     pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p;
-    try {
     unordered_set<UnitigColorMap<MyBool>, UnitigMapHash<DataAccessor<MyBool>, DataStorage<MyBool>>> set_km_seen;
+    try {
     
     vector<UnitigColorMap<MyBool>> vertices_visit;
 
@@ -1706,9 +1839,16 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
 
     while (!vertices_visit.empty()){ // While there are vertices to visit
 
-        v = vertices_visit.back(); // Pick arbitrary vertex in the set
-        
-        vertices_visit.pop_back(); // Delete that vertex from the set
+        // 优先弹出仍有后继的节点，避免将尚未收拢的终端汇点（无后继且入度 >= 2 的无参考候选出口）提前当作 tip 丢弃
+        size_t pick_idx = vertices_visit.size() - 1;
+        for (size_t idx = vertices_visit.size(); idx-- > 0; ) {
+            if (vertices_visit[idx].getSuccessors().hasSuccessors()) {
+                pick_idx = idx;
+                break;
+            }
+        }
+        v = vertices_visit[pick_idx];
+        vertices_visit.erase(vertices_visit.begin() + pick_idx);
 
         DataAccessor<MyBool>* da = v.getData(); // Get DataAccessor from unitig
         MyBool* data = da->getData(v); // Get boolean from DataAccessor
@@ -1718,11 +1858,10 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
 
         if (!v.getSuccessors().hasSuccessors())
         { 
-            // Unitig is no successor, it is a tip
+            // Unitig has no successor
             bool u_is_ref = M.is_element_in_vector(v.getData()->getSubUnitigColorNames(v),referencegenome);
-            if(u_is_ref){
+            if(u_is_ref || v == s){
                 clearMarking(set_km_seen);
-                if(sourceid==1830)cout << "ref unitig " << v.getData()->getData(v)->get_id() << " is a tip!"<< endl;
                 return p;
             }
             bubble_tips.push_back(v);
@@ -1802,7 +1941,9 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
 	                }
 	            }
                 if (all_predecessor_visited){
-                    if(!inner_unitigs[u.getData()->getData(u)->get_id()].is_ref&&inner_unitigs[u.getData()->getData(u)->get_id()].u_successors==0){
+                    int u_id = u.getData()->getData(u)->get_id();
+                    // 仅将无后继且入度 <= 1 的非参考悬空分支视作 tip；多分支汇合的终端节点（u_predecessors >= 2）可能是无参考气泡出口，必须保留入队
+                    if(!inner_unitigs[u_id].is_ref && inner_unitigs[u_id].u_successors==0 && inner_unitigs[u_id].u_predecessors<=1){
                         bool_u->set_visited(); // Set boolean to indicate tip unitig was visited
                         // set_km_seen.insert(u);
                         bubble_tips.push_back(u);
@@ -1855,10 +1996,10 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
                     clearMarking(set_km_seen);
                     return p;
                 }
+                ++bubble_id;
+                if (bubble_seqs_detail) outfile_bubble << "bubble " << bubble_id << " contents:";
                 p.first = s;
                 p.second = vertices_visit[0];
-
-                unordered_map<string, set<string>> var_samples;
 
                 noderecords.sources.insert({sourceid, (p.first.strand?"+":"-")}); 
                 noderecords.sinks.insert({sinkid, (p.second.strand?"+":"-")}); 
@@ -2020,59 +2161,41 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
 		        if(sinkpos==-1) sinkpos = refseqs.find(reverse_complement(p.second.referenceUnitigToString()));
 
                 if(bubble_by_len){
-                    if(bubble_seqs.size()==2){
-                        if(bubble_stru[0].u_cols==1 or bubble_stru[1].u_cols==1) singleton=true;
-                        ofstream fafile;
-                        fafile.open(outpre + "/"+to_string(p.first.getData()->getData(p.first)->get_id())+"_"+to_string(p.second.getData()->getData(p.second)->get_id())+".fasta", ios::out | ios::trunc);
-                        if(bubble_stru[0].is_ref)
-                        {
-                            fafile<<">s1"<<endl;
-                            fafile<<reverse_complementn(bubble_stru[0].u_seq,bubble_stru[0].u_strand)<<endl;
-                            fafile<<">s2"<<endl;
-                            fafile<<reverse_complementn(bubble_stru[1].u_seq,bubble_stru[1].u_strand)<<endl;
-                        }
-                        else
-                        {
-                            fafile<<">s1"<<endl;
-                            fafile<<reverse_complementn(bubble_stru[1].u_seq,bubble_stru[1].u_strand)<<endl;
-                            fafile<<">s2"<<endl;
-                            fafile<<reverse_complementn(bubble_stru[0].u_seq,bubble_stru[0].u_strand)<<endl;
-                        }
-                        fafile.close();
-                        //if(bubble_seqs[0].isref || bubble_seqs[1].isref) cout<< "reference variation!" << endl;
-                        if(bubble_seqs[0].seq.size()==bubble_seqs[1].seq.size()){
-                            if(bubble_stru[0].u_seq.size()>=(2*k-1)){
-                                if(bubble_stru[0].u_seq.size()==(2*k-1)){
-                                    Variation="SNP";
-                                    if(bubble_stru[0].is_ref){
-                                        refseq = bubble_stru[0].u_seq;
-                                        refseq+=bubble_stru[0].u_strand;
-                                    } 
-                                    if(bubble_stru[1].is_ref){
-                                        refseq = bubble_stru[1].u_seq;
-                                        refseq+=bubble_stru[1].u_strand;
-                                    } 
-                                }
-                                else Variation="SNPs";
-                            }
-                            else Variation="SNP?";
-                        }
-                        else{
-                            Variation="Indel";//right alignment
-                            if(bubble_stru[0].is_ref){
-                                U_msg urefseq = bubble_stru[0];
-                                U_msg uvarseq = bubble_stru[1];
-                                refseq = urefseq.u_seq+urefseq.u_strand+"("+uvarseq.u_seq+uvarseq.u_strand+")";
-                            } 
-                            if(bubble_stru[1].is_ref){
-                                U_msg urefseq = bubble_stru[1];
-                                U_msg uvarseq = bubble_stru[0];
-                                refseq = urefseq.u_seq+urefseq.u_strand+"("+uvarseq.u_seq+uvarseq.u_strand+")";
-                            } 
-                        } 
+                    vector<const U_msg*> inner_arms;
+                    for (const U_msg &un : bubble_stru) {
+                        if (un.u_id == sourceid || un.u_id == sinkid) continue;
+                        inner_arms.push_back(&un);
                     }
-                    else if(bubble_seqs.size()>2 || is_super_complexd_bubble) Variation= is_super_complexd_bubble ? "super_complex" : "complex";
-                    else Variation="NonRef";
+                    if (inner_arms.size() == 2) {
+                        if (inner_arms[0]->u_cols == 1 || inner_arms[1]->u_cols == 1) singleton = true;
+                        if (inner_arms[0]->u_seq.size() == inner_arms[1]->u_seq.size()) {
+                            if (inner_arms[0]->u_seq.size() >= (size_t)(2 * k - 1)) {
+                                if (inner_arms[0]->u_seq.size() == (size_t)(2 * k - 1)) {
+                                    Variation = "SNP";
+                                    if (inner_arms[0]->is_ref) {
+                                        refseq = inner_arms[0]->u_seq + inner_arms[0]->u_strand;
+                                    } else if (inner_arms[1]->is_ref) {
+                                        refseq = inner_arms[1]->u_seq + inner_arms[1]->u_strand;
+                                    }
+                                } else {
+                                    Variation = "SNPs";
+                                }
+                            } else {
+                                Variation = "SNP?";
+                            }
+                        } else {
+                            Variation = "Indel";
+                            if (inner_arms[0]->is_ref) {
+                                refseq = inner_arms[0]->u_seq + inner_arms[0]->u_strand + "(" + inner_arms[1]->u_seq + inner_arms[1]->u_strand + ")";
+                            } else if (inner_arms[1]->is_ref) {
+                                refseq = inner_arms[1]->u_seq + inner_arms[1]->u_strand + "(" + inner_arms[0]->u_seq + inner_arms[0]->u_strand + ")";
+                            }
+                        }
+                    } else if (inner_arms.size() > 2 || is_super_complexd_bubble) {
+                        Variation = is_super_complexd_bubble ? "super_complex" : "complex";
+                    } else {
+                        Variation = "NonRef";
+                    }
                 }
                 else{
                     if(inner_unitigs[sourceid].is_ref && inner_unitigs[sinkid].is_ref){
@@ -2090,7 +2213,7 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
                     noderecords.inner_nodes.insert(un.u_id);
                     innerUnitigs.push_back(to_string(un.u_id)+"("+to_string(un.u_cols)+")"+un.u_strand+(un.is_ref?"ref":""));
                 }
-                int variatin_begin,variatin_end;
+                int variatin_begin = -1, variatin_end = -1;
                 if(sourcepos>=0 && sinkpos>=0){
                     if(sourcepos<=sinkpos){
                         variatin_begin = sourcepos+p.first.referenceUnitigToString().size();
@@ -2115,7 +2238,7 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
                 vector<string> SinkSuccessors;
                 for (auto& u : p.first.getPredecessors()) SourcePredecessors.push_back(to_string(u.getData()->getData(u)->get_id())+"("+to_string(u.getData()->getSubUnitigColorNames(u).size())+")");
                 for (auto& u : p.second.getSuccessors()) SinkSuccessors.push_back(to_string(u.getData()->getData(u)->get_id())+"("+to_string(u.getData()->getSubUnitigColorNames(u).size())+")");
-                outfile << bubble_seqs.size()<<"\t"//tBUbbleIncludeSeqnums
+                outfile << bubble_id << "\t" << bubble_seqs.size()<<"\t"//BubbleID & BUbbleIncludeSeqnums
                 <<Variation<< (bubble_tips.empty()?"":"_include_tip") <<"\t"//tVariationType
                 <<p.first.getData()->getData(p.first)->get_id()<< "\t" //Entrance
                 << (p.first.strand ? '+' : '-') << "\t" //Strand
@@ -2154,9 +2277,8 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
     clearMarking(set_km_seen);
     return p;
     } catch (const std::exception& e) {
-        cout << "[DEBUG-CRASH-CAUGHT] source_unitig_id=" << s.getData()->getData(s)->get_id()
-             << " what()=" << e.what() << endl;
-        return p;
+        clearMarking(set_km_seen);
+        throw std::runtime_error(std::string("extractSuperBubble failed at source_unitig_id=") + to_string(s.getData()->getData(s)->get_id()) + ": " + e.what());
     }
 }
 
@@ -2164,15 +2286,29 @@ pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> CCDBG::extractSuperBubble(c
 
 void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,const bool &bubble_seqs_detail,const bool &matrix,const string &outpre,const string &referencegenome, size_t max_paths, size_t nb_threads)
 {
-    //system("ps -ef| grep myprocess");//系统调用shell脚本
-    size_t nb_super_bubble = 1;
+    auto open_checked = [](ofstream &fs, const string &path) {
+        fs.open(path, ios::out | ios::trunc);
+        if (!fs.is_open()) {
+            throw std::runtime_error("Cannot open output file: " + path);
+        }
+    };
+    auto close_checked = [](ofstream &fs, const string &path) {
+        if (fs.is_open()) {
+            fs.close();
+            if (!fs) {
+                throw std::runtime_error("Failed writing output file: " + path);
+            }
+        }
+    };
+    size_t nb_super_bubble = 0;
     size_t nb_unitig_processed = 0;
     ofstream outfile;
-    outfile.open(outpre + "_super_bubble.txt", ios::out | ios::trunc);
+    const string sb_path = outpre + "_super_bubble.txt";
+    open_checked(outfile, sb_path);
     ofstream outfile_bubble;
+    const string bseq_path = outpre + "_bubble_seqs.txt";
     if(bubble_seqs_detail){
-        outfile_bubble.open(outpre + "_bubble_seqs.txt", ios::out | ios::trunc);
-        outfile_bubble<< "bubble 1 contents:";
+        open_checked(outfile_bubble, bseq_path);
     }
     pair<int,int> bubble_unitigs_len_max_min;
     outfile<<"BubbleID\tBUbbleIncludeSeqnums\tVariationType\tEntrance\tStrand\tColornums\tSourcePos\tSourceSeq\tSourcePredecessors\tExit\tStrand\tColornums\tSinkPos\tSinkSeq\tSinkSuccessors\tInnerUnitigs\trefSeq\tallcols\tsingleton\tvariation_begin\tvariation_end"<<endl;
@@ -2180,26 +2316,30 @@ void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,cons
     size_t id=0;
     double alpha=0;
     string reference_str = ref_2str(referencegenome);
-    //system("if [ ! -d "+outpre+" ];then mkdir "+outpre+";fi");
     ofstream color_similarity_matrix;
     ofstream feature_file;//记录特征矩阵中列于unitig的关系
     size_t global_col_offset = 0; // 总列数 (Features)
     size_t nnz_count = 0;         // 非零元素总数 (Entries)
+    const string mat_body_path = outpre + "_color_similarity_matrix.body";
+    const string feat_path = outpre + "_features.txt";
     if(matrix) {
-        color_similarity_matrix.open(outpre + "_color_similarity_matrix.body", ios::out | ios::trunc);
-        feature_file.open(outpre+"_features.txt", ios::out | ios::trunc);
+        open_checked(color_similarity_matrix, mat_body_path);
+        open_checked(feature_file, feat_path);
     }
     ofstream variations_file;
     ofstream variations_seq_file;
     ofstream variations_sample_file;
+    const string vseq_path = outpre + "_variations_seq.txt";
+    const string vsamp_path = outpre + "_variations_sample.txt";
     if(decompose){
-        variations_seq_file.open(outpre + "_variations_seq.txt", ios::out | ios::trunc);
-        variations_sample_file.open(outpre + "_variations_sample.txt", ios::out | ios::trunc);
+        open_checked(variations_seq_file, vseq_path);
+        open_checked(variations_sample_file, vsamp_path);
     } 
     ofstream colorfiles;
-    colorfiles.open(outpre + "_colors.txt", ios::out | ios::trunc);
+    const string col_path = outpre + "_colors.txt";
+    open_checked(colorfiles, col_path);
     map<string,int> ColorIds = setColorId(colorfiles);
-    colorfiles.close();
+    close_checked(colorfiles, col_path);
     string ref_color_name = resolveReferenceColorName(ColorIds, referencegenome);
     int max_cid = -1;
     for (const auto &kv : ColorIds) {
@@ -2212,20 +2352,28 @@ void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,cons
         }
     }
     ofstream bubbles_file;
-    bubbles_file.open(outpre + "_bubble_graph.tsv", ios::out | ios::trunc);
+    const string bg_path = outpre + "_bubble_graph.tsv";
+    open_checked(bubbles_file, bg_path);
     bubbles_file<<"superbubble_id\tsource\ttarget\n";
     ofstream unitig_sample_mapping_file;
-    unitig_sample_mapping_file.open(outpre + "_unitig_sample_mapping.tsv", ios::out | ios::trunc);
+    const string usm_path = outpre + "_unitig_sample_mapping.tsv";
+    open_checked(unitig_sample_mapping_file, usm_path);
     unitig_sample_mapping_file << "superbubble_idx\tunitig_idx\tsample_idx\n";
-    outfile << nb_super_bubble<<"\t";
     if (nb_threads == 0) nb_threads = 1;
     const size_t DECOMPOSE_BATCH_SIZE = (nb_threads > 1) ? 256 : 1;
     vector<BubbleDecomposeTask> decompose_batch;
     if (decompose) decompose_batch.reserve(DECOMPOSE_BATCH_SIZE);
+    vector<UnitigColorMap<MyBool>> ordered_unitigs;
+    ordered_unitigs.reserve(ccdbg.size());
+    for (const auto &unitig : ccdbg) {
+        ordered_unitigs.push_back(unitig);
+    }
+    sort(ordered_unitigs.begin(), ordered_unitigs.end(),
+         [](const UnitigColorMap<MyBool> &a, const UnitigColorMap<MyBool> &b) {
+             return a.getData()->getData(a)->get_id() < b.getData()->getData(b)->get_id();
+         });
     bubblenodes noderecords;
-    for (const auto &unitig : ccdbg){
-        //unitig.getData()->getData(unitig)->set_id(++id);
-        //UnitigColorMap<MyBool> v(unitig);
+    for (const auto &unitig : ordered_unitigs){
         bool in_sink=false;
         bool is_reverse = false;
         bool is_inner = false;
@@ -2236,59 +2384,51 @@ void CCDBG::findSuperBubble(const bool &decompose,const bool &bubble_by_len,cons
         }
         if(is_inner) continue;
         if (noderecords.sinks.find({unitig.getData()->getData(unitig)->get_id(),(unitig.strand?"-":"+")}) != noderecords.sinks.end()){
-            //以1+节点为例，如果1+已经在noderecords.sinks中说明1+已经是某个bubble的sink，那么1-就不可能再是其他bubble的source
-            //cout<<"source\t"<<unitig.getData()->getData(unitig)->get_id()<<(unitig.strand?"+":"-")<<endl;
             continue;
         } 
         const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p = extractSuperBubble(decompose,ColorIds,id_to_seqid,color_similarity_matrix,feature_file,global_col_offset,nnz_count,unitig,alpha,outfile,outfile_bubble,outpre,bubble_seqs_detail,bubble_by_len,matrix,ref_color_name,noderecords,reference_str,variations_file,variations_seq_file,variations_sample_file,nb_super_bubble,bubbles_file,unitig_sample_mapping_file,max_paths,&decompose_batch);
         if (decompose && decompose_batch.size() >= DECOMPOSE_BATCH_SIZE) flushDecomposeBatch(decompose_batch, nb_threads, ColorIds, id_to_seqid, reference_str, max_paths, outpre, variations_sample_file);
-        //const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p = ComplexSuperBubble(unitig,referencegenome,noderecords);
-        if (!p.first.isEmpty && !p.second.isEmpty)
-        {
-            ++nb_super_bubble;
-            if(bubble_seqs_detail) outfile_bubble<< "bubble "<< (nb_super_bubble+1) << " contents:";
-            outfile << nb_super_bubble<<"\t";
-        } 
+        (void)p;
 
         string s_seq = reverse_complement(unitig.referenceUnitigToString());
         size_t pos = 0;
         size_t len = s_seq.size();
         UnitigColorMap<MyBool> node = findUnitig((char *)s_seq.c_str(),pos,len);
+        if (node.isEmpty) continue;
         if (noderecords.sinks.find({node.getData()->getData(node)->get_id(),(node.strand?"-":"+")}) != noderecords.sinks.end()){
-            //cout<<"source\t"<<node.getData()->getData(node)->get_id()<<(node.strand?"+":"-")<<endl;
             continue;
         }
         const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p_ = extractSuperBubble(decompose,ColorIds,id_to_seqid,color_similarity_matrix,feature_file,global_col_offset,nnz_count,node,alpha,outfile,outfile_bubble,outpre,bubble_seqs_detail,bubble_by_len,matrix,ref_color_name,noderecords,reference_str,variations_file,variations_seq_file,variations_sample_file,nb_super_bubble,bubbles_file,unitig_sample_mapping_file,max_paths,&decompose_batch);
         if (decompose && decompose_batch.size() >= DECOMPOSE_BATCH_SIZE) flushDecomposeBatch(decompose_batch, nb_threads, ColorIds, id_to_seqid, reference_str, max_paths, outpre, variations_sample_file);
-        //const pair<UnitigColorMap<MyBool>, UnitigColorMap<MyBool>> p_ = ComplexSuperBubble(node,referencegenome,noderecords);
-        if (!p_.first.isEmpty && !p_.second.isEmpty)
-        {
-            ++nb_super_bubble;
-            if(bubble_seqs_detail) outfile_bubble<< "bubble "<< (nb_super_bubble+1) << " contents:";
-            outfile << nb_super_bubble<<"\t";
-        }
+        (void)p_;
     }
     if (decompose && !decompose_batch.empty()) flushDecomposeBatch(decompose_batch, nb_threads, ColorIds, id_to_seqid, reference_str, max_paths, outpre, variations_sample_file);
-    bubbles_file.close();
-    unitig_sample_mapping_file.close();
+    close_checked(bubbles_file, bg_path);
+    close_checked(unitig_sample_mapping_file, usm_path);
+    if (decompose) {
+        close_checked(variations_seq_file, vseq_path);
+        close_checked(variations_sample_file, vsamp_path);
+    }
     if(matrix) {
-        color_similarity_matrix.close();
-        std::ofstream final_matrix(outpre + "_color_similarity_matrix.mtx");
+        close_checked(color_similarity_matrix, mat_body_path);
+        close_checked(feature_file, feat_path);
+        const string mtx_path = outpre + "_color_similarity_matrix.mtx";
+        std::ofstream final_matrix;
+        open_checked(final_matrix, mtx_path);
         final_matrix << "%%MatrixMarket matrix coordinate integer general" << std::endl;
         final_matrix << ccdbg.getColorNames().size() << " " << global_col_offset << " " << nnz_count << endl;
-        std::ifstream body_in(outpre + "_color_similarity_matrix.body");
-        if (body_in.is_open()) {
-            final_matrix << body_in.rdbuf(); // 核心：使用 buffer 拷贝，极快
-            body_in.close();
-        } else {
-            std::cerr << "Error: Could not read temporary matrix body!" << std::endl;
+        std::ifstream body_in(mat_body_path);
+        if (!body_in.is_open()) {
+            throw std::runtime_error("Cannot read temporary matrix body: " + mat_body_path);
         }
-        final_matrix.close();
-        std::remove((outpre + "_color_similarity_matrix.body").c_str()); // 删除临时文件
+        final_matrix << body_in.rdbuf();
+        body_in.close();
+        close_checked(final_matrix, mtx_path);
+        std::remove(mat_body_path.c_str());
     }
-    outfile<<nb_super_bubble << " super bubbles found" << endl;
-    outfile.close();
-    outfile_bubble.close();
+    outfile << nb_super_bubble << " super bubbles found" << endl;
+    close_checked(outfile, sb_path);
+    if (bubble_seqs_detail) close_checked(outfile_bubble, bseq_path);
     cout << nb_super_bubble << " super bubbles found" << endl;
 }
 

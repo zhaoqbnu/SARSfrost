@@ -65,12 +65,12 @@ class MyBool : public CCDBG_Data_t<MyBool>, CDBG_Data_t<MyBool> {
         bool E=false;
         
 
-        size_t id;
-        size_t cid;
+        size_t id = 0;
+        size_t cid = 0;
         const static uint8_t NOT_VISITED_SEEN = 0x0;
         const static uint8_t VISITED = 0x1;
         const static uint8_t SEEN = 0x2;
-        uint8_t b; 
+        uint8_t b = NOT_VISITED_SEEN;
         vector<uint32> v;
 };
 

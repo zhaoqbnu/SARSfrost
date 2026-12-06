@@ -45,13 +45,20 @@ void CDBG::printInfo(const bool &verbose,const string& outpre)
         cout<<"nbUnitig:"<<cdbg.size()<<"\t";
         cout<<"length:"<<cdbg.length()<<"\t"<<endl;
     }
-    ofstream output(outpre+"_graph_info.txt",ofstream::out);
+    const string outpath = outpre + "_graph_info.txt";
+    ofstream output(outpath, ofstream::out);
+    if (!output.is_open()) {
+        throw std::runtime_error("Cannot open output file: " + outpath);
+    }
     output<<"k:"<<cdbg.getK()<<"\t";
     output<<"g:"<<cdbg.getG()<<"\t";
     output<<"nbKmer:"<<cdbg.nbKmers()<<"\t";  
     output<<"nbUnitig:"<<cdbg.size()<<"\t";
     output<<"length:"<<cdbg.length()<<"\t";
     output.close();
+    if (!output) {
+        throw std::runtime_error("Failed writing output file: " + outpath);
+    }
 }
 
 void CDBG::clearMarking
