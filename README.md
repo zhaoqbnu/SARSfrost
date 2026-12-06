@@ -85,9 +85,10 @@ SARSfrost -g <graph.gfa> -f <graph.bfg_colors> -r <reference.fasta> -b --decompo
 | `-f`, `--colorfile` | the matching `.bfg_colors` color file |
 | `-o`, `--outprefix` | prefix for result files (default `output`) |
 | `-r`, `--referencegenome` | reference genome FASTA, used as a coordinate scaffold (matched to graph colors by exact path, then basename, then sample ID; if omitted or for `NonRef` bubbles, `--decompose` falls back to a major-allele backbone with `local:` coordinates) |
-| `-t`, `--threads` | number of worker threads for parallel `--decompose` (default `1`; batched in deterministic `bubble_id` order so `-t 1` and `-t N` produce byte-identical outputs) |
+| `-t`, `--threads` | number of worker threads for graph loading and parallel `--decompose` (default `1`; canonical unitig sorting and deterministic `bubble_id` batching ensure `-t 1` and `-t N` produce byte-identical outputs) |
 | `-u`, `--uid` | unitig detail |
-| `--max-paths` | optional cap on per-node DFS path enumeration in `--decompose` (`0` = unlimited, default `0`; online color-consistency pruning already eliminates chimeric 0-sample paths, and `--max-paths` acts as an additional safety guard on extremely tangled pangenomes) |
+| `-d`, `--u_seq_detail` | find unitig by sequence detail |
+| `--max-paths` | cap on per-node DFS path enumeration in `--decompose` (default `1000`, step cap `200 × N`, `0` = unlimited; online color-consistency pruning already eliminates chimeric 0-sample paths, and `--max-paths` acts as a built-in safety guard on extremely tangled pangenomes) |
 
 ### Optional, no argument
 
@@ -98,7 +99,6 @@ SARSfrost -g <graph.gfa> -f <graph.bfg_colors> -r <reference.fasta> -b --decompo
 | `-s`, `--bubble_seqs_detail` | also emit sequence detail inside each superbubble |
 | `-l`, `--bubble_by_len` | find bubbles by length |
 | `-m`, `--matrix` | output the color-similarity matrix |
-| `-d`, `--u_seq_detail` | find unitig by sequence detail |
 | `-i`, `--info` | write a file describing the Bifrost graph |
 | `-v`, `--verbose` | progress messages |
 
@@ -129,7 +129,7 @@ SARSfrost -g cdbg/<base>_out23.gfa -f cdbg/<base>_out23.bfg_colors \
           -r <reference.fasta> -b --decompose -o bubblerlt/<base>_out23
 ```
 
-For larger or highly recombining bacterial pangenomes (e.g., ~2 Mb chromosomes with tangled repeat bubbles), online color-consistency pruning and in-process affine-gap alignment run directly with `--decompose`; `--max-paths 500` can optionally be added as an extra per-node DFS safeguard.
+For larger or highly recombining bacterial pangenomes (e.g., ~2 Mb chromosomes with tangled repeat bubbles), online color-consistency pruning, in-process affine-gap alignment, and the default `--max-paths 1000` safeguard run automatically with `--decompose` (adjust with e.g. `--max-paths 500`, or pass `--max-paths 0` to disable the cap).
 
 `-r` is passed to Bifrost **twice** — once for the batch, once for the reference genome. The
 reference therefore enters as one graph color and a coordinate scaffold, which is why the

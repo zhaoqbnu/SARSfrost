@@ -789,7 +789,7 @@ void dfsrbvdp(const Graph& graph, int node, unordered_map<int, CCDBG::U_msg>& in
 }
 
 // 查找所有从 s 出发且终点 is_ref 为 true 的颜色一致路径（线程安全，在线颜色剪枝 + 可选 max_paths 上限）
-vector<vector<int>> findrbvdPaths(int s, const Graph &graph, unordered_map<int, CCDBG::U_msg>& inner_unitigs, size_t max_paths = 0, bool *out_truncated = nullptr) {
+vector<vector<int>> findrbvdPaths(int s, const Graph &graph, unordered_map<int, CCDBG::U_msg>& inner_unitigs, size_t max_paths = 1000, bool *out_truncated = nullptr) {
     vector<vector<int>> validPaths;
     if (inner_unitigs[s].u_colids.empty()) {
         if (out_truncated != nullptr) *out_truncated = false;
